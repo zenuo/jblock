@@ -79,6 +79,20 @@ jobs:
           path: web/dist
           if-no-files-found: error
 
+      # Unmodified build (base "/") for self-hosting at a domain root.
+      # Not used by the Pages deploy.
+      - name: Production build (root base)
+        run: |
+          rm -rf web/dist
+          pnpm -C web run build
+
+      - name: Upload web dist artifact (root base)
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-root
+          path: web/dist
+          if-no-files-found: error
+
   # feat-057: cross-platform CLI release binaries
   cli:
     name: CLI (${{ matrix.name }})
