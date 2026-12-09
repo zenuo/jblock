@@ -33,7 +33,7 @@
 
 | ID | 决策点 | 本期选择 | 为什么可逆 | 复审触发条件 |
 | --- | --- | --- | --- | --- |
-| D01 | I/O 来源 | 顺序读取由调用方分块 `feed(&[u8])` 推给扫描器；随机读取通过同步的 `trait ReadAt { fn read_at(&mut self, off: u64, buf: &mut [u8]) }` 加块 LRU 缓存。Web 用 `File.slice` + `FileReaderSync`，CLI 用 mmap | 核心代码不接触 `File`。新增来源（OPFS、gz 块、HTTP Range）只需新写一个适配器 | 出现没有 `FileReaderSync` 的运行环境 |
+| D01 | I/O 来源 | 顺序读取由调用方分块 `feed(&[u8])` 推给扫描器；随机读取通过同步的 `trait ReadAt { fn read_at(&mut self, off: u64, buf: &mut [u8]) }` 加块 LRU 缓存。Web 用 `File.slice` + `FileReaderSync`（**S2：16 MiB 块**，异步预读在 16 MiB 时无收益），CLI 用定位读 | 核心代码不接触 `File`。新增来源（OPFS、gz 块、HTTP Range）只需新写一个适配器 | 出现没有 `FileReaderSync` 的运行环境 |
 | D02 | 扫描器结构 | push 状态机，向外发出 visitor 事件。直方图、id 收集、引用收集各是一个 visitor | 增删分析只需增删 visitor，不改扫描器 | — |
 | D03 | 对象下标类型 | `ObjIdx(u32)` newtype，上限 42.9 亿个对象，远超 16 GB 内存能容纳的数量 | 只需改一处定义 | — |
 | D04 | id → 下标映射 | `enum IdMap { Shifted32, Full64 }`。对象下标取 id 排序后的名次，所以排序后的数组同时充当下标 → id 的反查表。`Shifted32` 存 `(id - min_id) >> 3` 的 u32，前提是所有 id 都按 8 字节对齐且跨度小于 32 GiB；不满足时自动用 `Full64` | 新增一个枚举分支即可；调用方只用 `lookup` / `id_of` | profiling 显示二分查找是热点时，加一层高位桶索引 |
@@ -45,7 +45,7 @@
 | D10 | Path to GC Roots | 从 GC Roots 做一次 BFS，记录父指针（4 B/对象），给出最短的一条路径。多条路径时按需扫描 | 以后要做全量反向图或"合并最短路径"，可以在现有结构上叠加 | 需要对标 MAT 的 *Merge Shortest Paths* |
 | D11 | 前驱边 | 反向 CSR 只在支配树计算期间临时存在，算完就释放 | 改为常驻只需删掉释放逻辑 | D10 升级为全量反向图时 |
 | D12 | 构建产物 | heap 拆成独立 crate `crates/jblock-heap`，编译成独立的 wasm 模块，配合独立的 `heap.worker.ts`，按需懒加载。现有的线程转储 / GC 产物不变 | 合并回去只需改构建配置。注意：拆分**越早越便宜**，因此放在 M1 第一步 | — |
-| D13 | 优化级别 | 根 `Cargo.toml` 中加 `[profile.release.package.jblock-heap] opt-level = 3`，heap 的构建脚本单独开启 `+simd128`。线程转储 / GC 保持 `"z"` | 一行配置 | S2 的吞吐数据 |
+| D13 | 优化级别 | 根 `Cargo.toml` 中加 `[profile.release.package.jblock-heap] opt-level = 3`（**S2：比 `"z"` 快约 50%，体积几乎相同**）。**不开启 `+simd128`**（S2：+1–5%，在噪声范围内）。线程转储 / GC 保持 `"z"` | 一行配置 | S2 的吞吐数据 |
 | D14 | wasm64 | 作为可选的第二个产物；运行时检测，且预估峰值超过 wasm32 预算时才加载。代码里不为此写 `cfg` 分支（遵守 D03–D07 的显式整数宽度） | 放弃时 B 档并入 C 档（改走 CLI），A 档不受影响 | S1 的结果；Safari 27.3 稳定版发布 |
 | D15 | 并发 | 单线程，但扫描器可以按 `HEAP_DUMP_SEGMENT` 切分，visitor 的结果可合并（直方图相加，id 列表归并） | 以后加多 Worker 分段扫描，不需要改数据结构。SharedArrayBuffer（需要 COOP/COEP）不在本期 | M1/M2 基准显示 Pass 1 受 CPU 限制而非 I/O |
 | D16 | Worker 协议 | `HeapSession` 的状态留在 wasm 内（沿用 `GcSession` 的模式），UI 分页拉取。消息带协议版本，进度事件间隔不超过 250 ms，取消直接 terminate | 内部协议，随时可以调整 | — |
@@ -133,11 +133,11 @@ crates/jblock-heap/
 
 WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象估算，4 GiB 大约能容纳 5500 万对象（还要扣掉读取块、缓存和 JS 胶水的开销）。如果 D09 改成独立 Worker，主实例的峰值接近常驻的约 42 B/对象，估算可以提升到约 8000 万对象。
 
-### 5.4 性能预算（初值，S2 后校准）
+### 5.4 性能预算（S2 已校准扫描吞吐）
 
 | 指标 | 目标 |
 | --- | --- |
-| Pass 1 吞吐（wasm32，开发机 NVMe） | ≥ 300 MB/s |
+| Pass 1 吞吐（wasm32，开发机 NVMe） | ≥ 300 MB/s；**S2 实测约 2.1 GB/s**（Chrome 157，页缓存命中，直方图型 visitor，见 §5.5） |
 | 1 GB dump：摘要 + 直方图首屏 | < 5 s |
 | 1 GB dump：完整索引 + 支配树 | < 30 s |
 | 进度事件间隔 | ≤ 250 ms |
@@ -145,6 +145,22 @@ WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象�
 | UI 分页往返 | < 50 ms |
 | 主线程 | 没有超过 50 ms 的长任务 |
 | 包体积 | heap wasm 不计入首屏，懒加载；现有 wasm 体积不变 |
+
+### 5.5 S2 扫描吞吐实测（feat-087，2026-12-09）
+
+`scripts/bench-heap-scan.mjs`：heap wasm（`--features bench`，直方图型 visitor）在 Chrome 157 headless 的 Worker 中扫描本地语料，每项跑 2 次取最好成绩；文件已在页缓存中，因此测的是 CPU 上限，冷读时受磁盘限制。原始数据写入 `harness/bench-heap-scan.json`。
+
+| 变体（0.7 GB / 13 M 对象） | 1 MiB 同步 | 4 MiB 同步 | 16 MiB 同步 | 16 MiB 异步预读 |
+| --- | --- | --- | --- | --- |
+| 只读不扫描（I/O 基线） | 2202 | 3318 | 5422 | — |
+| `opt-level = "z"` | 1061 | 1252 | 1357 | 1397 |
+| `opt-level = "s"` | 1341 | 1727 | 1920 | 2012 |
+| `opt-level = 3` | 1432 | 1863 | 2058 | 2119 |
+| `opt-level = 3` + simd128 | 1387 | 1859 | 2126 | 2144 |
+
+单位 MB/s。2.6 GB / 49 M 对象的语料：`opt-level = 3` + 16 MiB 同步读 2136 MB/s（1.23 s），`"z"` 1394 MB/s。4 个变体的 wasm 体积都在 50–51 KB 之间。原生（`examples/scan`）同一文件约 6.4 GB/s。
+
+结论：opt-level 3；不开 simd；Web 端 16 MiB 块配 `FileReaderSync`。
 
 ## 6. 里程碑
 

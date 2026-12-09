@@ -258,7 +258,6 @@ dependencies = [
  "console_error_panic_hook",
  "flate2",
  "serde",
- "serde-wasm-bindgen",
  "serde_json",
  "wasm-bindgen",
 ]

@@ -1,0 +1,296 @@
+{
+  "generated_at": "2026-12-09T13:44:33.436Z",
+  "chrome": "/usr/bin/google-chrome",
+  "variants": [
+    {
+      "name": "opt-z",
+      "opt": "\"z\"",
+      "simd": false,
+      "wasm_bytes": 51146
+    },
+    {
+      "name": "opt-s",
+      "opt": "\"s\"",
+      "simd": false,
+      "wasm_bytes": 50743
+    },
+    {
+      "name": "opt-3",
+      "opt": "3",
+      "simd": false,
+      "wasm_bytes": 50970
+    },
+    {
+      "name": "opt-3-simd",
+      "opt": "3",
+      "simd": true,
+      "wasm_bytes": 51209
+    }
+  ],
+  "results": [
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 1,
+      "method": "read-only",
+      "ms": 325,
+      "mbps": 2202
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 4,
+      "method": "read-only",
+      "ms": 216,
+      "mbps": 3318
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 16,
+      "method": "read-only",
+      "ms": 132,
+      "mbps": 5422
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 1,
+      "method": "sync",
+      "ms": 675,
+      "mbps": 1061
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 1,
+      "method": "async",
+      "ms": 522,
+      "mbps": 1370
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 4,
+      "method": "sync",
+      "ms": 572,
+      "mbps": 1252
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 4,
+      "method": "async",
+      "ms": 501,
+      "mbps": 1428
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 528,
+      "mbps": 1357
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 16,
+      "method": "async",
+      "ms": 512,
+      "mbps": 1397
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 1,
+      "method": "sync",
+      "ms": 534,
+      "mbps": 1341
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 1,
+      "method": "async",
+      "ms": 379,
+      "mbps": 1887
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 4,
+      "method": "sync",
+      "ms": 415,
+      "mbps": 1727
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 4,
+      "method": "async",
+      "ms": 357,
+      "mbps": 2007
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 373,
+      "mbps": 1920
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 16,
+      "method": "async",
+      "ms": 356,
+      "mbps": 2012
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 1,
+      "method": "sync",
+      "ms": 500,
+      "mbps": 1432
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 1,
+      "method": "async",
+      "ms": 353,
+      "mbps": 2026
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 4,
+      "method": "sync",
+      "ms": 384,
+      "mbps": 1863
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 4,
+      "method": "async",
+      "ms": 335,
+      "mbps": 2139
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 348,
+      "mbps": 2058
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 16,
+      "method": "async",
+      "ms": 338,
+      "mbps": 2119
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 1,
+      "method": "sync",
+      "ms": 516,
+      "mbps": 1387
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 1,
+      "method": "async",
+      "ms": 348,
+      "mbps": 2057
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 4,
+      "method": "sync",
+      "ms": 385,
+      "mbps": 1859
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 4,
+      "method": "async",
+      "ms": 319,
+      "mbps": 2247
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 337,
+      "mbps": 2126
+    },
+    {
+      "file": "corpus-512m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 16,
+      "method": "async",
+      "ms": 334,
+      "mbps": 2144
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 16,
+      "method": "read-only",
+      "ms": 443,
+      "mbps": 5944
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-z",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 1891,
+      "mbps": 1394
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-s",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 1337,
+      "mbps": 1972
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 1234,
+      "mbps": 2136
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-3-simd",
+      "chunkMiB": 16,
+      "method": "sync",
+      "ms": 1218,
+      "mbps": 2164
+    },
+    {
+      "file": "corpus-2048m.hprof",
+      "variant": "opt-3",
+      "chunkMiB": 16,
+      "method": "async",
+      "ms": 1232,
+      "mbps": 2139
+    }
+  ]
+}

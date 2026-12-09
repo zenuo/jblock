@@ -59,7 +59,8 @@ opt-level = "s"
 [profile.release.package.memchr]
 opt-level = "s"
 
-# Heap analysis is throughput-bound (multi-GB dumps); size matters less than for
-# the thread-dump wasm. Final values are fixed by the S2 benchmark (feat-087).
+# Heap analysis is throughput-bound (multi-GB dumps). S2 benchmark (feat-087):
+# opt-level 3 scans ~50% faster than "z" in Chrome at the same wasm size;
+# +simd128 gains nothing measurable, so it stays off.
 [profile.release.package.jblock-heap]
 opt-level = 3

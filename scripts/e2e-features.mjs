@@ -1868,6 +1868,26 @@ FEATURE_CHECKS["feat-086"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-087"] = {
+  cargo: [],
+  static: [
+    () => ({
+      ok:
+        containsAll("scripts/bench-heap-scan.mjs", ["FileReaderSync", "arrayBuffer()", "opt-3-simd", "harness/bench-heap-scan.json"]) &&
+        contains("crates/jblock-heap/src/wasm.rs", "pub struct ScanBench") &&
+        contains("crates/jblock-heap/Cargo.toml", "bench = []"),
+      detail: "benchmark script + bench-only ScanBench export",
+    }),
+    () => ({
+      ok:
+        contains("docs/design/hprof-large-file-performance.md", "### 5.5 S2 扫描吞吐实测") &&
+        contains("Cargo.toml", "opt-level = 3") &&
+        fileNonEmpty("harness/bench-heap-scan.json"),
+      detail: "S2 results recorded; opt-level 3 applied",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

@@ -1143,12 +1143,12 @@
       "dependencies": [
         "feat-086"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Benchmark script committed; results table recorded in the design doc",
         "Chosen opt-level and chunk size applied to the build / worker"
       ],
-      "evidence": ""
+      "evidence": "scripts/bench-heap-scan.mjs builds 4 heap-wasm variants (--features bench ScanBench: histogram-shaped visitor; opt z / s / 3 / 3+simd128, wasm-opt -O like wasm-pack) and runs them in Chrome 157 headless workers over the local corpus (puppeteer-core outside the repo). 0.7 GB: read-only 2.2–5.4 GB/s; opt-3 16 MiB FileReaderSync 2058 MB/s, async prefetch 2119; z 1357; s 1920; simd +1–5% (noise). 2.6 GB / 49 M objects: opt-3 2136 MB/s (1.23 s). Decisions recorded in design doc §5.5, D01, D13, §5.4: opt-level 3, no simd, 16 MiB FileReaderSync chunks. Raw results: harness/bench-heap-scan.json."
     },
     {
       "id": "feat-088",
