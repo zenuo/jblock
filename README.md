@@ -55,6 +55,7 @@ jblock/
 │   ├── input_kind.rs    # 输入类型识别（线程转储 / GC 日志）
 │   ├── cli/             # 主机 CLI（feat-056，`--features cli`）
 │   └── bin/jblock.rs    # `jblock` 二进制入口
+├── crates/jblock-heap/  # HPROF 堆转储解析（独立 wasm 模块，设计见 docs/design/hprof-large-file-performance.md）
 └── web/                 # React + Vite 前端
 ```
 
@@ -88,7 +89,7 @@ pnpm run dev        # 先用 wasm-pack 构建 WASM（dev 模式），再启动 V
 
 | 命令 | 作用 |
 | --- | --- |
-| `pnpm run wasm` | release 模式构建 WASM 到 `web/src/wasm/` |
+| `pnpm run wasm` | release 模式构建 WASM 到 `web/src/wasm/`（`wasm:core`）与 `web/src/wasm-heap/`（`wasm:heap`） |
 | `pnpm run wasm:dev` | dev 模式构建 WASM（更快，未优化） |
 | `pnpm run dev` | 构建 WASM 并启动 Vite 开发服务器 |
 | `pnpm run build` | 构建 WASM + 类型检查 + 生产打包到 `web/dist/` |
@@ -165,7 +166,7 @@ VITE_BASE=/jblock/ pnpm -C web run build
 
 GitHub Actions workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：
 
-- **CI**（`pull_request` + `push`）：`cargo test --features cli`，以及 `pnpm` 的 `wasm` / `lint` / `typecheck` / `build`（与 `./init.sh` 对齐）。
+- **CI**（`pull_request` + `push`）：`cargo test --workspace --features cli`，以及 `pnpm` 的 `wasm` / `lint` / `typecheck` / `build`（与 `./init.sh` 对齐）。
 - **CLI artifacts**（feat-057）：并行 `cli` job 在 Linux x86_64 / Windows x86_64 / macOS aarch64 上 `cargo build --release --features cli --bin jblock`，并上传：
   - `jblock-cli-linux-x86_64`
   - `jblock-cli-windows-x86_64`

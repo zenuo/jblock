@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-13T12:59:47.531Z",
+  "generated_at": "2026-12-09T13:33:03.808Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
-    "total": 82,
-    "pass": 82,
+    "total": 96,
+    "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 186,
+    "cargo_passed": 187,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -2726,6 +2726,203 @@
           "name": "static:gzip by magic bytes in web (DecompressionStream) and CLI (flate2, cli feature only)",
           "ok": true,
           "detail": "gzip by magic bytes in web (DecompressionStream) and CLI (flate2, cli feature only)"
+        }
+      ]
+    },
+    {
+      "id": "feat-083",
+      "name": "Heap dump corpus capture + small HPROF fixtures (S4)",
+      "status_in_list": "done",
+      "ok": true,
+      "checks": [
+        {
+          "name": "static:4 real HotSpot dump fixtures, each < 2 MB",
+          "ok": true,
+          "detail": "4 real HotSpot dump fixtures, each < 2 MB"
+        },
+        {
+          "name": "static:capture script (fixtures / corpus) + reference class histograms",
+          "ok": true,
+          "detail": "capture script (fixtures / corpus) + reference class histograms"
+        }
+      ]
+    },
+    {
+      "id": "feat-084",
+      "name": "wasm64 feasibility spike (S1)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-085",
+      "name": "jblock-heap crate + workspace + build/gate integration (D12, D13)",
+      "status_in_list": "done",
+      "ok": true,
+      "checks": [
+        {
+          "name": "cargo:heap_crate_version_is_set",
+          "ok": true,
+          "detail": "passed as tests::heap_crate_version_is_set"
+        },
+        {
+          "name": "static:workspace member crates/jblock-heap, root-only default member, heap-only release profile",
+          "ok": true,
+          "detail": "workspace member crates/jblock-heap, root-only default member, heap-only release profile"
+        },
+        {
+          "name": "static:separate heap wasm build; init.sh / CI / e2e test the whole workspace",
+          "ok": true,
+          "detail": "separate heap wasm build; init.sh / CI / e2e test the whole workspace"
+        }
+      ]
+    },
+    {
+      "id": "feat-086",
+      "name": "HPROF push scanner, record model, visitors, ReadAt + block cache, truncation tolerance",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-087",
+      "name": "Scan throughput benchmark (S2)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-088",
+      "name": "Streaming heap summary + CLI output (M1)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-089",
+      "name": "Gzip-compressed HPROF (S3 + D17)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-090",
+      "name": "Web heap session, worker, import detection, summary page (M1)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-091",
+      "name": "Heap object index: IdMap, columnar HeapIndex, CSR (M2)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-092",
+      "name": "Dominator tree, retained sizes, GC root paths, AnalysisOptions (M2)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-093",
+      "name": "Peak-memory estimate + graceful degrade (M2, D21)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-094",
+      "name": "Web + CLI: dominator tree, retained histogram, path to GC roots (M2)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-095",
+      "name": "wasm64 build + runtime selection (M3, only if S1 passes)",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+        }
+      ]
+    },
+    {
+      "id": "feat-096",
+      "name": "CLI GitHub Release + web download entry",
+      "status_in_list": "planned",
+      "ok": true,
+      "checks": [
+        {
+          "name": "pending",
+          "ok": true,
+          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
         }
       ]
     }

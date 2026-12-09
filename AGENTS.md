@@ -73,9 +73,9 @@ Before ending a session:
 ```
 
 Required checks:
-- `cargo test --features cli` (lib + CLI shell; wasm build stays on default features)
+- `cargo test --workspace --features cli` (lib + CLI shell + `crates/jblock-heap`; wasm build stays on default features)
 - `pnpm -C web install`
-- `pnpm -C web run wasm` (regenerates `web/src/wasm/`; must run before typecheck/lint)
+- `pnpm -C web run wasm` (regenerates `web/src/wasm/` and `web/src/wasm-heap/`; must run before typecheck/lint)
 - `pnpm -C web run lint`
 - `pnpm -C web run typecheck`
 - `pnpm -C web run build`
@@ -102,6 +102,9 @@ Inspect `harness/e2e-results.json` for per-feature pass/fail detail.
 ### Layout & services
 
 - Rust WASM crate at repo root (`Cargo.toml`, `src/lib.rs`, `src/parser.rs`).
+- HPROF heap analyzer in workspace member `crates/jblock-heap` (separate wasm
+  module → `web/src/wasm-heap/`, lazily loaded). Design:
+  `docs/design/hprof-large-file-performance.md`.
 - Frontend lives in `web/` (React + Vite + TypeScript). All `pnpm` commands run
   from `web/`.
 - There is a single dev service: the Vite dev server (`web`, port `5173`).
@@ -111,6 +114,9 @@ Inspect `harness/e2e-results.json` for per-feature pass/fail detail.
 - The parsing logic is pure Rust in `src/parser.rs` (no `wasm-bindgen`) so it is
   unit-testable with `cargo test` on the host target; `src/lib.rs` only holds the
   wasm bindings. Add parser tests in `parser.rs`.
+- The workspace's `default-members` is only the root package on purpose:
+  `wasm-pack build` at the root builds the default members and would bindgen
+  the heap artifact otherwise. Always run cargo tests with `--workspace`.
 - `web/src/wasm/` is a **generated** wasm-pack artifact (gitignored). It must
   exist before `vite`/`tsc` can resolve imports. Run `pnpm run wasm` (or
   `pnpm run dev`, which builds it first) to (re)generate it.
@@ -127,7 +133,7 @@ Inspect `harness/e2e-results.json` for per-feature pass/fail detail.
 
 ### Verify quickly
 
-- Parser: `cargo test --features cli`
+- Parser: `cargo test --workspace --features cli`
 - CLI: `cargo run --features cli --bin jblock -- --help` (then pass a dump file / pipe)
 - Frontend: from `web/` run `pnpm run typecheck`, `pnpm run lint`,
   `pnpm run build`, and `pnpm run dev` (then load the "Load sample" button).

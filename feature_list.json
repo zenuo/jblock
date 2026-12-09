@@ -1111,13 +1111,13 @@
       "name": "jblock-heap crate + workspace + build/gate integration (D12, D13)",
       "description": "Cargo workspace with member crates/jblock-heap (pure Rust, host-testable); separate wasm build into web/src/wasm-heap; opt-level 3 for the heap crate only; init.sh, CI and e2e include the crate. Design: docs/design/hprof-large-file-performance.md.",
       "dependencies": [],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "cargo test runs jblock-heap tests in init.sh / CI / e2e",
         "pnpm run wasm:heap builds web/src/wasm-heap; existing web/src/wasm unchanged in size",
         "[profile.release.package.jblock-heap] opt-level = 3"
       ],
-      "evidence": ""
+      "evidence": "Cargo workspace (members: root + crates/jblock-heap; default-members = root only because wasm-pack at the root otherwise bindgens the heap artifact into web/src/wasm — reproduced, then fixed). jblock-heap: pure-Rust lib, wasm bindings (heapVersion) only under cfg(target_family = \"wasm\"); [profile.release.package.jblock-heap] opt-level = 3. web: wasm = wasm:core + wasm:heap (→ web/src/wasm-heap, gitignored, eslint/tsc excluded). init.sh / CI / e2e use cargo test --workspace --features cli. ./init.sh exit 0: 186 + 1 cargo tests, lint/typecheck/build ok, dist core wasm 1,269.71 kB and index.js 584.65 kB (both unchanged), e2e 96/96 PASS."
     },
     {
       "id": "feat-086",

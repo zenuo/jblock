@@ -6,6 +6,15 @@ description = "Java thread dump parser and analyzer compiled to WebAssembly"
 license = "MIT"
 repository = "https://github.com/zenuo/jblock"
 
+[workspace]
+# The heap analyzer is its own crate / wasm module (feat-085, D12): the thread
+# dump + GC wasm stays small, and only the heap crate gets opt-level 3.
+members = [".", "crates/jblock-heap"]
+# Only the root package by default: wasm-pack builds the default members and
+# would otherwise bindgen the heap artifact. Gates use `cargo test --workspace`.
+default-members = ["."]
+exclude = ["spikes"]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 
@@ -49,3 +58,8 @@ opt-level = "s"
 
 [profile.release.package.memchr]
 opt-level = "s"
+
+# Heap analysis is throughput-bound (multi-GB dumps); size matters less than for
+# the thread-dump wasm. Final values are fixed by the S2 benchmark (feat-087).
+[profile.release.package.jblock-heap]
+opt-level = 3

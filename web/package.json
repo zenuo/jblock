@@ -4,8 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "wasm": "cd .. && wasm-pack build --target web --out-dir web/src/wasm",
-    "wasm:dev": "cd .. && wasm-pack build --dev --target web --out-dir web/src/wasm",
+    "wasm": "pnpm run wasm:core && pnpm run wasm:heap",
+    "wasm:core": "cd .. && wasm-pack build --target web --out-dir web/src/wasm",
+    "wasm:heap": "cd .. && wasm-pack build crates/jblock-heap --target web --out-dir ../../web/src/wasm-heap",
+    "wasm:dev": "cd .. && wasm-pack build --dev --target web --out-dir web/src/wasm && wasm-pack build --dev crates/jblock-heap --target web --out-dir ../../web/src/wasm-heap",
     "dev": "pnpm run wasm:dev && vite",
     "build": "pnpm run wasm && tsc -b && vite build",
     "preview": "vite preview",

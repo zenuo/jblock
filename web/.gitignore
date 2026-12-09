@@ -7,6 +7,8 @@ dist
 
 # generated WASM package (built from ../src via wasm-pack)
 src/wasm
+# heap analyzer wasm (crates/jblock-heap, feat-085)
+src/wasm-heap
 
 # logs
 *.log

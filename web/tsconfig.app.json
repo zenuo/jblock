@@ -19,5 +19,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["src/wasm"]
+  "exclude": ["src/wasm", "src/wasm-heap"]
 }

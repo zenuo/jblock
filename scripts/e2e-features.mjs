@@ -1146,8 +1146,8 @@ FEATURE_CHECKS["feat-056"] = {
     }),
     () => ({
       ok:
-        contains("init.sh", "cargo test --features cli") &&
-        contains(".github/workflows/ci.yml", "cargo test --features cli") &&
+        contains("init.sh", "cargo test --workspace --features cli") &&
+        contains(".github/workflows/ci.yml", "cargo test --workspace --features cli") &&
         contains("scripts/e2e-features.mjs", '--features", "cli"'),
       detail: "init/CI/e2e enable cli feature for cargo tests",
     }),
@@ -1816,6 +1816,27 @@ FEATURE_CHECKS["feat-083"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-085"] = {
+  cargo: ["heap_crate_version_is_set"],
+  static: [
+    () => ({
+      ok:
+        containsAll("Cargo.toml", ['members = [".", "crates/jblock-heap"]', 'default-members = ["."]', "[profile.release.package.jblock-heap]"]) &&
+        containsAll("crates/jblock-heap/Cargo.toml", ['name = "jblock-heap"', "cfg(target_family = \"wasm\")"]),
+      detail: "workspace member crates/jblock-heap, root-only default member, heap-only release profile",
+    }),
+    () => ({
+      ok:
+        containsAll("web/package.json", ['"wasm:core"', '"wasm:heap"', "web/src/wasm-heap"]) &&
+        contains("web/.gitignore", "src/wasm-heap") &&
+        contains("init.sh", "cargo test --workspace") &&
+        contains(".github/workflows/ci.yml", "cargo test --workspace") &&
+        contains("scripts/e2e-features.mjs", '"test", "--workspace", "--lib"'),
+      detail: "separate heap wasm build; init.sh / CI / e2e test the whole workspace",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,
@@ -1832,7 +1853,7 @@ function run(cmd, cmdArgs, opts = {}) {
 
 function collectCargoTestNames() {
   // List tests without running (fast discovery).
-  const listed = run("cargo", ["test", "--lib", "--features", "cli", "--", "--list"]);
+  const listed = run("cargo", ["test", "--workspace", "--lib", "--features", "cli", "--", "--list"]);
   const names = new Set();
   for (const line of `${listed.stdout}\n${listed.stderr}`.split("\n")) {
     // e.g. "parser::tests::detects_jstack_format: test"
@@ -1848,7 +1869,7 @@ function runCargoTests(testNames) {
   }
   // Run selected tests in one cargo invocation via multiple --exact filters is awkward;
   // run the whole lib suite once and parse results — more reliable for e2e recording.
-  const res = run("cargo", ["test", "--lib", "--features", "cli", "--", "--test-threads=8"]);
+  const res = run("cargo", ["test", "--workspace", "--lib", "--features", "cli", "--", "--test-threads=8"]);
   const passed = new Set();
   const failed = [];
   for (const line of `${res.stdout}\n${res.stderr}`.split("\n")) {
