@@ -136,6 +136,9 @@ pub struct HeapIndex {
     out_start: Vec<u32>,
     out_edges: Vec<u32>,
     roots: Vec<(ObjIdx, RootKind)>,
+    /// Per root record: attached to its thread object (a stack local reached
+    /// through the thread, as in Eclipse MAT) instead of being a root itself.
+    attached: Vec<bool>,
     /// Pass outcomes (truncation, errors) of the collect pass.
     pub outcome: ScanOutcome,
 }
@@ -189,6 +192,18 @@ impl HeapIndex {
         &self.roots
     }
 
+    /// Roots of the dominator graph: every root record except thread-local
+    /// ones (Java / JNI locals, native stack, thread block) whose thread object
+    /// is in the dump — those are references from the thread instead.
+    pub fn dominator_roots(&self) -> impl Iterator<Item = (ObjIdx, RootKind)> + '_ {
+        self.roots.iter().zip(&self.attached).filter(|(_, &a)| !a).map(|(&r, _)| r)
+    }
+
+    /// Whether `i` is a stack local attached to its thread object.
+    pub fn is_thread_local(&self, i: ObjIdx) -> Option<RootKind> {
+        self.roots.iter().zip(&self.attached).find(|((o, _), &a)| a && *o == i).map(|((_, k), _)| *k)
+    }
+
     /// Java-form name of the object's class (`long[]` for primitive arrays,
     /// `java.lang.Class` for class objects).
     pub fn class_name(&self, i: ObjIdx) -> String {
@@ -239,7 +254,8 @@ struct Collect {
     aux: Vec<u32>,
     class_numbers: FastMap<u32>,
     class_ids: Vec<u64>,
-    roots: Vec<(u64, RootKind)>,
+    /// (object id, kind, thread serial)
+    roots: Vec<(u64, RootKind, u32)>,
     error: Option<IndexError>,
 }
 
@@ -333,7 +349,7 @@ impl Visitor for Collect {
         self.symbols.stack_trace(s, t, f);
     }
     fn gc_root(&mut self, r: &GcRoot) {
-        self.roots.push((r.object_id, r.kind));
+        self.roots.push((r.object_id, r.kind, r.thread_serial));
     }
     fn class_dump(&mut self, c: &ClassDump<'_>) {
         self.layouts.insert(
@@ -360,19 +376,20 @@ struct ClassFacts {
     /// Byte offsets of object fields inside an instance's field data
     /// (dump encoding: this class first, then its supers).
     ref_offsets: FastMap<Vec<u32>>,
-    /// Field bytes of one instance in the VM (refs at the model's width).
-    vm_field_bytes: FastMap<u64>,
+    /// Shallow size of one instance in the VM (see `SizeModel`).
+    instance_size: FastMap<u64>,
 }
 
 impl ClassFacts {
     fn new(layouts: &FastMap<ClassLayout>, id_size: u32, m: &SizeModel) -> Self {
         let mut ref_offsets = FastMap::default();
-        let mut vm_field_bytes = FastMap::default();
+        let mut instance_size = FastMap::default();
         for &class_id in layouts.keys() {
-            let (mut offs, mut at, mut vm) = (Vec::new(), 0u32, 0u64);
+            let (mut offs, mut at, mut blocks) = (Vec::new(), 0u32, Vec::new());
             let mut c = class_id;
             for _ in 0..1024 {
                 let Some(l) = layouts.get(&c) else { break };
+                let mut vm = 0u64;
                 for f in &l.fields {
                     if f.ty == BasicType::Object {
                         offs.push(at);
@@ -382,19 +399,25 @@ impl ClassFacts {
                     }
                     at += f.ty.size(id_size);
                 }
+                blocks.push(vm);
                 if l.super_id == 0 {
                     break;
                 }
                 c = l.super_id;
             }
             ref_offsets.insert(class_id, offs);
-            vm_field_bytes.insert(class_id, vm);
+            instance_size.insert(class_id, m.instance_from_blocks(&blocks));
         }
-        ClassFacts { ref_offsets, vm_field_bytes }
+        ClassFacts { ref_offsets, instance_size }
     }
 }
 
 /// Pass 2: write outbound references into the presized CSR.
+/// Root kinds that belong to one thread's stack.
+fn thread_local_kind(k: RootKind) -> bool {
+    matches!(k, RootKind::JavaFrame | RootKind::JniLocal | RootKind::NativeStack | RootKind::ThreadBlock)
+}
+
 struct Link<'a> {
     ids: &'a IdMap,
     class_of: &'a [u32],
@@ -404,6 +427,10 @@ struct Link<'a> {
     id_size: u32,
     /// Open object array: (next slot, end).
     array: Option<(usize, usize)>,
+    /// Thread object → its stack locals (MAT: thread → local references).
+    thread_locals: &'a FastMap<Vec<u32>>,
+    /// Class object of each primitive array type (`[I` …), by BasicType.
+    prim_class: [u32; 12],
 }
 
 impl Link<'_> {
@@ -460,6 +487,17 @@ impl Visitor for Link<'_> {
                 }
             }
         }
+        if let Some(locals) = self.thread_locals.get(&(src as u64)) {
+            for &l in locals {
+                self.put_idx(&mut at, end, l);
+            }
+        }
+    }
+
+    fn prim_array(&mut self, a: &PrimArray) {
+        let Some(src) = self.ids.index_of(a.id) else { return };
+        let (mut at, end) = self.slots(src);
+        self.put_idx(&mut at, end, self.prim_class[a.elem as usize]);
     }
 
     fn obj_array_start(&mut self, a: &ObjArray) {
@@ -532,7 +570,7 @@ where
     let aux = permute(std::mem::take(&mut col.aux), &perm, "array lengths")?;
     drop(perm);
 
-    let size_model = SizeModel::infer(id_size, min_id, max_id, opts.compressed_oops);
+    let size_model = SizeModel::infer(id_size, min_id, max_id, opts.compressed_oops).with_field_layout(&col.symbols);
     let facts = ClassFacts::new(&col.layouts, id_size, &size_model);
     let class_class = col.symbols.class_id_by_raw_name("java/lang/Class").and_then(|c| ids.index_of(c)).unwrap_or(NONE);
     let class_obj: Vec<u32> = col.class_ids.iter().map(|&c| ids.index_of(c).unwrap_or(NONE)).collect();
@@ -544,8 +582,37 @@ where
     let mirror_bytes = col
         .symbols
         .class_id_by_raw_name("java/lang/Class")
-        .and_then(|c| facts.vm_field_bytes.get(&c).copied())
-        .unwrap_or(0);
+        .and_then(|c| facts.instance_size.get(&c).copied())
+        .unwrap_or_else(|| size_model.instance(0));
+    // Stack locals hang off their thread object (as in Eclipse MAT), so a
+    // thread retains what only its stack keeps alive.
+    let mut thread_of_serial: crate::util::SerialMap<u32> = Default::default();
+    for &(id, kind, serial) in &col.roots {
+        if kind == RootKind::ThreadObject {
+            if let Some(t) = ids.index_of(id) {
+                thread_of_serial.insert(serial, t);
+            }
+        }
+    }
+    let mut thread_locals: FastMap<Vec<u32>> = FastMap::default();
+    let mut roots = Vec::with_capacity(col.roots.len());
+    let mut attached = Vec::with_capacity(col.roots.len());
+    for &(id, kind, serial) in &col.roots {
+        let Some(o) = ids.index_of(id) else { continue };
+        let thread = thread_local_kind(kind).then(|| thread_of_serial.get(&serial).copied()).flatten();
+        if let Some(t) = thread {
+            thread_locals.entry(t as u64).or_default().push(o);
+        }
+        roots.push((o, kind));
+        attached.push(thread.is_some());
+    }
+    // Primitive arrays reference their array class (`[I` …) like object arrays do.
+    let mut prim_class = [NONE; 12];
+    for ty in BasicType::PRIMITIVES {
+        prim_class[ty as usize] =
+            col.symbols.class_id_by_raw_name(ty.array_descriptor()).and_then(|c| ids.index_of(c)).unwrap_or(NONE);
+    }
+
     let mut total: u64 = 0;
     for i in 0..n {
         let cn = class_no[i];
@@ -553,15 +620,16 @@ where
             ObjKind::Instance => {
                 let class_id = col.class_ids[cn as usize];
                 let refs = facts.ref_offsets.get(&class_id).map_or(0, |v| v.len() as u64);
-                let fields = facts.vm_field_bytes.get(&class_id).copied().unwrap_or(0);
-                (class_obj[cn as usize], size_model.instance(fields), refs + 1)
+                let size = facts.instance_size.get(&class_id).copied().unwrap_or_else(|| size_model.instance(0));
+                let locals = thread_locals.get(&(i as u64)).map_or(0, |l| l.len() as u64);
+                (class_obj[cn as usize], size, refs + 1 + locals)
             }
             ObjKind::ObjectArray => {
                 (class_obj[cn as usize], size_model.array(aux[i], BasicType::Object), aux[i] as u64 + 1)
             }
             ObjKind::PrimitiveArray => {
                 let ty = BasicType::from_u8((cn - PRIM_CLASS) as u8).unwrap_or(BasicType::Byte);
-                (cn, size_model.array(aux[i], ty), 0)
+                (cn, size_model.array(aux[i], ty), u64::from(prim_class[ty as usize] != NONE))
             }
             ObjKind::Class => {
                 let layout = &col.layouts[&ids.id_of(i as u32)];
@@ -571,7 +639,7 @@ where
                     .iter()
                     .map(|s| if s.ty == BasicType::Object { size_model.reference as u64 } else { s.ty.size(id_size) as u64 })
                     .sum();
-                (class_class, size_model.instance(mirror_bytes) + statics, 4 + static_refs)
+                (class_class, mirror_bytes + statics, 4 + static_refs)
             }
         };
         class_of[i] = class;
@@ -597,6 +665,8 @@ where
             ref_offsets: &facts.ref_offsets,
             id_size,
             array: None,
+            thread_locals: &thread_locals,
+            prim_class,
         };
         rescan(&mut link)?;
     }
@@ -617,7 +687,7 @@ where
     edges.truncate(write);
     edges.shrink_to_fit();
 
-    let roots = col.roots.iter().filter_map(|&(id, kind)| ids.index_of(id).map(|i| (i, kind))).collect();
+    drop(thread_locals);
     Ok(HeapIndex {
         ids,
         id_size,
@@ -632,6 +702,7 @@ where
         out_start,
         out_edges: edges,
         roots,
+        attached,
         outcome,
     })
 }

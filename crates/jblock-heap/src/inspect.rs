@@ -7,7 +7,7 @@
 
 use std::io;
 
-use crate::hprof::{read_id, read_u32, BasicType};
+use crate::hprof::{read_id, read_u32, BasicType, RootKind};
 use crate::idmap::ObjIdx;
 use crate::index::{HeapIndex, ObjKind};
 use crate::source::ReadAt;
@@ -146,7 +146,19 @@ pub fn reference_name<R: ReadAt + ?Sized>(ix: &HeapIndex, src: &mut R, from: Obj
             if let Some(f) = fields.iter().find(|f| f.ty == BasicType::Object && f.value == to_id) {
                 return Some(f.name.clone());
             }
-            (ix.class_of(from) == Some(to)).then(|| "<class>".to_string())
+            if ix.class_of(from) == Some(to) {
+                return Some("<class>".to_string());
+            }
+            // Stack locals attached to their thread object (index.rs).
+            ix.is_thread_local(to).map(|k| {
+                match k {
+                    RootKind::JavaFrame => "<java local>",
+                    RootKind::JniLocal => "<jni local>",
+                    RootKind::NativeStack => "<native stack>",
+                    _ => "<thread block>",
+                }
+                .to_string()
+            })
         }
         ObjKind::ObjectArray => {
             let elems = obj_array_elements(ix, src, from, 1 << 22).ok()?;
@@ -165,7 +177,7 @@ pub fn reference_name<R: ReadAt + ?Sized>(ix: &HeapIndex, src: &mut R, from: Obj
             }
             (layout.loader_id == to_id).then(|| "<classloader>".to_string())
         }
-        ObjKind::PrimitiveArray => None,
+        ObjKind::PrimitiveArray => (ix.class_of(from).is_none() && ix.outbound(from).contains(&to)).then(|| "<class>".to_string()),
     }
 }
 

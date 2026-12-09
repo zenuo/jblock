@@ -153,7 +153,7 @@ impl DominatorTree {
 fn root_objects(ix: &HeapIndex, n: usize) -> Result<Vec<u32>, IndexError> {
     let mut seen = filled("root flags", n.div_ceil(64), 0u64)?;
     let mut roots = Vec::new();
-    for &(r, _) in ix.roots() {
+    for (r, _) in ix.dominator_roots() {
         let (w, b) = (r as usize / 64, 1u64 << (r % 64));
         if seen[w] & b == 0 {
             seen[w] |= b;

@@ -41,6 +41,8 @@
     "class_edges": 34671,
     "class_refs": 1682,
     "instance_fields": 43752,
-    "total": 110703
+    "prim_array_class_edges": 17166,
+    "thread_locals": 114,
+    "total": 127983
   }
 }

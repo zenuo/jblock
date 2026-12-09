@@ -21,6 +21,13 @@ use crate::util::{FastMap, SerialMap};
 /// less than 32 GiB is assumed to use compressed oops and compressed class
 /// pointers (the HotSpot defaults below 32 GiB of heap).
 ///
+/// Field layout: JDK 15+ packs a subclass's fields into gaps of its
+/// superclasses (JDK-8237767); up to JDK 14 each class's field block started
+/// after its superclass's block rounded up to the reference size. HPROF does
+/// not record the JVM version, so the layout is inferred from a class that
+/// appeared in JDK 15 ([`PACKED_FIELDS_MARKER`]). Verified against the JVM's
+/// own histogram on JDK 8 and 21 and against Eclipse MAT (design doc §5.6).
+///
 /// Known blind spots (shared with Eclipse MAT): fields the VM injects into a
 /// few JDK classes (`ClassLoader`, `Module`, `MemberName`, …) and `@Contended`
 /// padding (JDK 8 `Thread`: 120 B here vs 376 B in the VM) are not in the
@@ -35,12 +42,43 @@ pub struct SizeModel {
     pub array_header: u32,
     pub reference: u32,
     pub alignment: u32,
+    /// JDK 15+ field layout (packed across the hierarchy).
+    pub packed_fields: bool,
 }
 
+/// Class that exists from JDK 15 on, the release where the packed field layout
+/// became the default (hidden classes, JEP 371).
+pub const PACKED_FIELDS_MARKER: &str = "java/lang/invoke/MethodHandles$Lookup$ClassOption";
+
 impl SizeModel {
-    const BIT32: Self = Self { compressed_oops: false, inferred: true, object_header: 8, array_header: 12, reference: 4, alignment: 8 };
-    const COMPRESSED: Self = Self { compressed_oops: true, inferred: true, object_header: 12, array_header: 16, reference: 4, alignment: 8 };
-    const WIDE: Self = Self { compressed_oops: false, inferred: true, object_header: 16, array_header: 24, reference: 8, alignment: 8 };
+    const BIT32: Self =
+        Self { compressed_oops: false, inferred: true, object_header: 8, array_header: 12, reference: 4, alignment: 8, packed_fields: true };
+    const COMPRESSED: Self =
+        Self { compressed_oops: true, inferred: true, object_header: 12, array_header: 16, reference: 4, alignment: 8, packed_fields: true };
+    const WIDE: Self =
+        Self { compressed_oops: false, inferred: true, object_header: 16, array_header: 24, reference: 8, alignment: 8, packed_fields: true };
+
+    /// The same model with the field layout inferred from the loaded classes.
+    pub fn with_field_layout(self, symbols: &Symbols) -> Self {
+        Self { packed_fields: symbols.class_id_by_raw_name(PACKED_FIELDS_MARKER).is_some(), ..self }
+    }
+
+    /// Instance size from the VM field bytes of each class in the hierarchy,
+    /// the object's own class first, then its supers.
+    pub fn instance_from_blocks(&self, blocks: &[u64]) -> u64 {
+        if self.packed_fields {
+            return self.instance(blocks.iter().sum());
+        }
+        let r = self.reference as u64;
+        let mut off = self.object_header as u64;
+        for (k, b) in blocks.iter().rev().enumerate() {
+            off += b;
+            if k + 1 < blocks.len() {
+                off = off.div_ceil(r) * r;
+            }
+        }
+        self.align(off)
+    }
 
     /// The two models a dump with `id_size` can use: `[compressed, wide]`
     /// (both the 32-bit model for 4-byte ids).
@@ -292,6 +330,9 @@ pub struct SummaryBuilder {
     roots: BTreeMap<RootKind, u64>,
     thread_objects: Vec<(u32, u64, u32)>,
     local_roots: SerialMap<u64>,
+    /// Stack roots of every kind (Java / JNI locals, native stack, thread
+    /// block) per thread serial: the index attaches them to the thread object.
+    stack_roots: SerialMap<u64>,
     min_id: u64,
     max_id: u64,
 }
@@ -314,6 +355,7 @@ impl SummaryBuilder {
             roots: BTreeMap::new(),
             thread_objects: Vec::new(),
             local_roots: SerialMap::default(),
+            stack_roots: SerialMap::default(),
             min_id: u64::MAX,
             max_id: 0,
         }
@@ -372,31 +414,32 @@ impl SummaryBuilder {
         n
     }
 
-    /// Field bytes of one instance of `class_id` (whole hierarchy) under `m`.
-    fn field_bytes(&self, class_id: u64, m: &SizeModel, memo: &mut FastMap<u64>) -> u64 {
+    /// Shallow size of one instance of `class_id` under `m` (whole hierarchy).
+    fn instance_size(&self, class_id: u64, m: &SizeModel, memo: &mut FastMap<u64>) -> u64 {
         if let Some(&b) = memo.get(&class_id) {
             return b;
         }
-        let mut total = 0u64;
+        let mut blocks = Vec::new();
         let mut c = class_id;
         // Bounded walk: a corrupt super chain must not loop forever.
         for _ in 0..1024 {
             let Some(s) = self.shapes.get(&c) else { break };
-            total += s.refs as u64 * m.reference as u64 + s.prim_bytes as u64;
+            blocks.push(s.refs as u64 * m.reference as u64 + s.prim_bytes as u64);
             if s.super_id == 0 {
                 break;
             }
             c = s.super_id;
         }
-        memo.insert(class_id, total);
-        total
+        let size = m.instance_from_blocks(&blocks);
+        memo.insert(class_id, size);
+        size
     }
 
     pub fn finish(self, outcome: &ScanOutcome) -> HeapSummary {
         let header = self.header.or(outcome.header);
         let id_size = header.map_or(8, |h| h.id_size);
         let (min_id, max_id) = if self.min_id <= self.max_id { (self.min_id, self.max_id) } else { (0, 0) };
-        let m = SizeModel::infer(id_size, min_id, max_id, self.opts.compressed_oops);
+        let m = SizeModel::infer(id_size, min_id, max_id, self.opts.compressed_oops).with_field_layout(&self.symbols);
         let pick = usize::from(!m.compressed_oops && id_size == 8);
         let mut memo = FastMap::default();
         let mut histogram = Vec::new();
@@ -414,6 +457,21 @@ impl SummaryBuilder {
         let object_arrays: u64 = self.obj_arrays.values().map(|t| t.count).sum();
         references.bound += self.array_elements.0 + object_arrays + self.class_refs.0;
         references.estimated += self.array_elements.1 + object_arrays + self.class_refs.1;
+        // Primitive arrays → their array class; thread objects → stack locals (index.rs).
+        for ty in BasicType::PRIMITIVES {
+            let dumped = self.symbols.class_id_by_raw_name(ty.array_descriptor()).is_some_and(|c| self.shapes.contains_key(&c));
+            if dumped {
+                references.bound += self.prim_arrays[ty as usize].count;
+                references.estimated += self.prim_arrays[ty as usize].count;
+            }
+        }
+        let locals: u64 = self
+            .thread_objects
+            .iter()
+            .map(|&(serial, _, _)| self.stack_roots.get(&serial).copied().unwrap_or(0))
+            .sum();
+        references.bound += locals;
+        references.estimated += locals;
 
         for (&class_id, st) in &self.instances {
             let count = st.count;
@@ -422,7 +480,7 @@ impl SummaryBuilder {
                 // they are counted in the java.lang.Class row below.
                 continue;
             }
-            let shallow = count * m.instance(self.field_bytes(class_id, &m, &mut memo));
+            let shallow = count * self.instance_size(class_id, &m, &mut memo);
             totals.instances += count;
             totals.shallow_bytes += shallow;
             histogram.push(HistogramRow {
@@ -462,7 +520,7 @@ impl SummaryBuilder {
         let primitive_mirrors = self.instances.get(&class_class).map_or(0, |st| st.count);
         let classes = self.shapes.len() as u64 + primitive_mirrors;
         if classes > 0 {
-            let mirror = m.instance(self.field_bytes(class_class, &m, &mut memo));
+            let mirror = self.instance_size(class_class, &m, &mut memo);
             let statics: u64 = self
                 .shapes
                 .values()
@@ -564,6 +622,9 @@ impl Visitor for SummaryBuilder {
             RootKind::ThreadObject => self.thread_objects.push((root.thread_serial, root.object_id, root.extra)),
             RootKind::JavaFrame => *self.local_roots.entry(root.thread_serial).or_default() += 1,
             _ => {}
+        }
+        if matches!(root.kind, RootKind::JavaFrame | RootKind::JniLocal | RootKind::NativeStack | RootKind::ThreadBlock) {
+            *self.stack_roots.entry(root.thread_serial).or_default() += 1;
         }
     }
 

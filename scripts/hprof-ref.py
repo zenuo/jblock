@@ -43,6 +43,8 @@ def main(path):
     instances = []  # (class id, field bytes start, length)
     obj_arrays = []  # (array class id, elements start, count)
     class_refs = []  # [ids referenced by a class object]
+    prim_arrays = Counter()  # element type -> count
+    root_records = []  # (sub-record tag, object id, thread serial)
     top = Counter()
     sub = Counter()
     roots = Counter()
@@ -75,6 +77,8 @@ def main(path):
                 p += 1
                 if st in ROOT_NAMES:
                     roots[ROOT_NAMES[st]] += 1
+                    serial = struct.unpack_from(">I", data, p + id_size)[0] if st in (0x02, 0x03, 0x04, 0x06, 0x08) else 0
+                    root_records.append((st, rid(p), serial))
                     p += id_size + {0xFF: 0, 0x01: id_size, 0x02: 8, 0x03: 8, 0x04: 4,
                                     0x05: 0, 0x06: 4, 0x07: 0, 0x08: 8}[st]
                     sub["root"] += 1
@@ -126,6 +130,7 @@ def main(path):
                     objects.add(rid(p))
                     (n,) = struct.unpack_from(">I", data, p + id_size + 4)
                     t = data[p + id_size + 8]
+                    prim_arrays[t] += 1
                     prim_array_bytes += n * TYPE_SIZE[t]
                     p += id_size + 9 + n * TYPE_SIZE[t]
                 else:
@@ -166,6 +171,17 @@ def main(path):
             edges["array_class_edges"] += 1
     for refs in class_refs:
         edges["class_refs"] += sum(1 for v in refs if v != 0 and v in objects)
+    # Primitive arrays reference their array class ([I …) when it was dumped.
+    by_name = {utf8.get(n): c for c, n in class_name_id.items()}
+    for t, n in prim_arrays.items():
+        letter = {4: "Z", 5: "C", 6: "F", 7: "D", 8: "B", 9: "S", 10: "I", 11: "J"}[t]
+        if by_name.get("[" + letter) in objects:
+            edges["prim_array_class_edges"] += n
+    # Stack locals hang off their thread object (Java / JNI locals, native stack, thread block).
+    threads = {serial: oid for st, oid, serial in root_records if st == 0x08 and oid in objects}
+    edges["thread_locals"] = sum(
+        1 for st, oid, serial in root_records if st in (0x02, 0x03, 0x04, 0x06) and serial in threads and oid in objects
+    )
     edges["total"] = sum(edges.values())
 
     def class_name(cid):

@@ -1998,6 +1998,7 @@ FEATURE_CHECKS["feat-092"] = {
     "dominators_deep_chain_does_not_recurse",
     "dominators_fixture_workload_retained_sizes",
     "dominators_unreachable_discarded_or_kept",
+    "summary_field_layout_follows_the_jdk",
   ],
   static: [
     () => ({
@@ -2005,6 +2006,13 @@ FEATURE_CHECKS["feat-092"] = {
         containsAll("crates/jblock-heap/src/dominator.rs", ["pub keep_unreachable: bool", "pub fn path_to_root", "Semi-NCA", "iterative path compression"]) &&
         !/fn \w+\([^)]*\)[^{]*\{[^}]*\b(dfs|compress)\(/.test(readText("crates/jblock-heap/src/dominator.rs")),
       detail: "iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)",
+    }),
+    () => ({
+      ok:
+        contains("docs/design/hprof-large-file-performance.md", "### 5.6 与 Eclipse MAT 1.17 逐对象对照") &&
+        contains("scripts/compare-with-mat.py", "retained equal after removing the class-mirror convention") &&
+        contains("crates/jblock-heap/src/index.rs", "pub fn dominator_roots"),
+      detail: "Eclipse MAT per-object comparison recorded; thread locals attached to threads as in MAT",
     }),
   ],
 };

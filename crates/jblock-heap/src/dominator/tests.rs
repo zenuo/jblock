@@ -86,7 +86,7 @@ fn chk_idoms(ix: &HeapIndex, seeds: &[u32]) -> Vec<Option<u32>> {
 /// Deduplicated GC root objects in record order (what `compute_dominators` seeds with).
 fn root_seeds(ix: &HeapIndex) -> Vec<u32> {
     let mut seen = vec![false; ix.len() as usize];
-    ix.roots().iter().filter_map(|&(r, _)| (!std::mem::replace(&mut seen[r as usize], true)).then_some(r)).collect()
+    ix.dominator_roots().filter_map(|(r, _)| (!std::mem::replace(&mut seen[r as usize], true)).then_some(r)).collect()
 }
 
 fn check_against_reference(ix: &HeapIndex, dt: &DominatorTree) {

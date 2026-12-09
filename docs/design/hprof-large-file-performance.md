@@ -1,6 +1,6 @@
 # HPROF 堆转储分析 — 大文件 / 高性能技术方案
 
-> 状态：**M0–M3 已实现**（2026-12-09，`feat-083` – `feat-096` 全部完成，证据见 `feature_list.json`）。M4（索引缓存、`.jbidx`、独立支配树 Worker、多 Worker 扫描）未做，按 §5.3 实测暂无必要。与 Eclipse MAT 的本地对照尚未运行（见 `progress.md`）。（评审：2026-12-09 确认 §8 决策。）任务拆分见 §6.1 与 `feature_list.json` 的 `feat-083` – `feat-096`。本文只覆盖与大文件和性能相关的架构：I/O、索引、内存、构建产物、并行、缓存。功能层的内容（Leak Suspects 规则、OQL、对象浏览 UI、与 GC 日志 / 线程转储联动）另写设计文档，本文只为它们预留接口。
+> 状态：**M0–M3 已实现**（2026-12-09，`feat-083` – `feat-096` 全部完成，证据见 `feature_list.json`）。M4（索引缓存、`.jbidx`、独立支配树 Worker、多 Worker 扫描）未做，按 §5.3 实测暂无必要。与 Eclipse MAT 1.17 的逐对象对照见 §5.6。（评审：2026-12-09 确认 §8 决策。）任务拆分见 §6.1 与 `feature_list.json` 的 `feat-083` – `feat-096`。本文只覆盖与大文件和性能相关的架构：I/O、索引、内存、构建产物、并行、缓存。功能层的内容（Leak Suspects 规则、OQL、对象浏览 UI、与 GC 日志 / 线程转储联动）另写设计文档，本文只为它们预留接口。
 >
 > 本文中的数值（每对象字节数、吞吐、容量分级）都是**估算**，由 §6 的 M0 原型和 M2 实测校准后再回填。
 
@@ -161,6 +161,29 @@ crates/jblock-heap/
 单位 MB/s。2.6 GB / 49 M 对象的语料：`opt-level = 3` + 16 MiB 同步读 2136 MB/s（1.23 s），`"z"` 1394 MB/s。4 个变体的 wasm 体积都在 50–51 KB 之间。原生（`examples/scan`）同一文件约 6.4 GB/s。
 
 结论：opt-level 3；不开 simd；Web 端 16 MiB 块配 `FileReaderSync`。
+
+### 5.6 与 Eclipse MAT 1.17 逐对象对照（2026-12-10）
+
+方法（本地，MAT 不进仓库门禁）：MAT headless `org.eclipse.mat.api:query` 用 OQL 导出每个对象的地址、shallow、retained（`SELECT toHex(o.@objectAddress), o.@usedHeapSize, o.@retainedHeapSize FROM INSTANCEOF java.lang.Object o`，`-limit` 放开 500 行限制），jblock 用 `examples/retained_csv.rs` 导出同样的列，`scripts/compare-with-mat.py` 按地址逐个比较。两份夹具：JDK 21（46,173 个对象）、JDK 8（29,352 个）。
+
+第一轮发现三处与 MAT 不同，其中两处改为与 MAT 一致：
+
+| 差异 | 处理 |
+| --- | --- |
+| MAT 把线程的栈上局部变量（Java / JNI local、native stack、thread block 类 GC root）挂在线程对象下面，线程的 retained 包含只被它的栈引用的对象；jblock 原先把它们当独立 GC root | **改为与 MAT 一致**：这类 root 在线程对象存在时作为"线程 → 局部变量"的引用边，不再作为支配树的根；引用名显示为 `<java local>` 等 |
+| 基本类型数组在 HPROF 中没有类引用，jblock 原先没有 `int[]` → 类 `[I` 的边，8 个基本类型数组类因此被判为不可达 | **改为与 MAT 一致**：基本类型数组指向对应的数组类对象 |
+| 字段布局：MAT 按"每个父类的字段块按引用宽度对齐后再放子类字段"计算（JDK ≤ 14 的布局），jblock 原先一律按 JDK 15+ 的紧凑布局 | 改为**按 JDK 判断**：dump 中存在 JDK 15 引入的 `java.lang.invoke.MethodHandles$Lookup$ClassOption` 时用紧凑布局，否则用旧布局。JVM 自带直方图证实：JDK 8 的 `Permissions` 为 32 B（MAT 对），JDK 21 为 24 B（jblock 对，MAT 仍按 32 B） |
+
+修正后的结果：
+
+| | JDK 21 | JDK 8 |
+| --- | --- | --- |
+| 对象集合 | 完全相同（MAT 只多一个地址为 0x0 的伪对象 `<system class loader>`） | 同左 |
+| 实例 / 数组 shallow | 除 5 个实例外全部相同；这 5 个中 3 个 jblock 与 JVM 一致、MAT 不一致（紧凑布局），2 个（`FinalizerThread`、`InnocuousThread`）两边都偏小（JVM 注入字段） | 全部相同 |
+| 类对象 shallow | jblock = MAT + 72 B（全部 582 个） | jblock = MAT + 64 B（全部 633 个） |
+| 扣除类对象约定后的 retained | 46,164 / 46,173 相同，其余 9 个全部由上面 5 个实例的布局差异解释 | **29,352 / 29,352 全部相同** |
+
+结论：支配树（每个对象的 idom）与 MAT 一致；数值差异只来自两个大小约定。仍不同的约定是**类对象的 shallow size**：MAT 只计静态字段（没有静态字段的类为 0 B），jblock 另加 `java.lang.Class` 镜像实例本身（JDK 21 约 72 B，JDK 8 约 64 B）。JVM 实际的镜像更大（JDK 21 直方图平均约 124 B/个），所以 jblock 的数字更接近真实占用，但与 MAT 不完全一致（U3）。
 
 ## 6. 里程碑
 

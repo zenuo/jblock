@@ -42,6 +42,7 @@ fn check_against_jvm(dump: &str, histo: &str, min_exact_pct: f64) -> HeapSummary
     let rows: Vec<&HistogramRow> = s.histogram.iter().filter(|r| r.kind != RowKind::Class).collect();
     let exact = rows.iter().filter(|r| jvm.get(&r.class_name) == Some(&(r.count, r.shallow_bytes))).count();
     let pct = 100.0 * exact as f64 / rows.len() as f64;
+    eprintln!("{dump}: {exact}/{} histogram rows equal the JVM's ({pct:.1}%), layout packed = {}", rows.len(), s.size_model.packed_fields);
     assert!(pct >= min_exact_pct, "{dump}: only {exact}/{} rows exact", rows.len());
     // Application classes: exact count and shallow size.
     for r in rows.iter().filter(|r| r.class_name.starts_with("HeapWorkload")) {
@@ -69,7 +70,28 @@ fn summary_matches_jvm_histogram_jdk21() {
 
 #[test]
 fn summary_matches_jvm_histogram_jdk8() {
-    check_against_jvm("jdk8-live.hprof.gz", "jdk8-live.histo.txt", 90.0);
+    check_against_jvm("jdk8-live.hprof.gz", "jdk8-live.histo.txt", 93.0);
+}
+
+#[test]
+fn summary_field_layout_follows_the_jdk() {
+    // JDK 8 pads each superclass's field block (Permissions: 12 + 1 → 16, + 9 → 32);
+    // JDK 15+ packs subclass fields into the gap (24). Both equal the JVM's own histogram.
+    for (dump, histo, packed, names) in [
+        ("jdk8-live.hprof.gz", "jdk8-live.histo.txt", false, ["java.security.Permissions", "java.security.BasicPermissionCollection", "java.security.AllPermissionCollection"]),
+        ("jdk21-live.hprof.gz", "jdk21-live.histo.txt", true, ["java.security.Permissions", "java.security.BasicPermissionCollection", "sun.security.util.LazyCodeSourcePermissionCollection"]),
+    ] {
+        let s = summarize(&fixture(dump));
+        assert_eq!(s.size_model.packed_fields, packed, "{dump}");
+        let jvm = jvm_histogram(histo);
+        for name in names {
+            let r = s.histogram.iter().find(|r| r.class_name == name).unwrap();
+            assert_eq!(jvm[name], (r.count, r.shallow_bytes), "{dump}: {name}");
+        }
+    }
+    let legacy = SizeModel { packed_fields: false, ..SizeModel::infer(8, 0, 1 << 20, None) };
+    assert_eq!(legacy.instance_from_blocks(&[9, 1]), 32);
+    assert_eq!(SizeModel::infer(8, 0, 1 << 20, None).instance_from_blocks(&[9, 1]), 24);
 }
 
 #[test]

@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T15:18:35.791Z",
+  "generated_at": "2026-12-09T23:47:37.476Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 240,
+    "cargo_passed": 241,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3108,9 +3108,19 @@
           "detail": "passed as dominator::tests::dominators_unreachable_discarded_or_kept"
         },
         {
+          "name": "cargo:summary_field_layout_follows_the_jdk",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_field_layout_follows_the_jdk"
+        },
+        {
           "name": "static:iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)",
           "ok": true,
           "detail": "iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)"
+        },
+        {
+          "name": "static:Eclipse MAT per-object comparison recorded; thread locals attached to threads as in MAT",
+          "ok": true,
+          "detail": "Eclipse MAT per-object comparison recorded; thread locals attached to threads as in MAT"
         }
       ]
     },
