@@ -2,20 +2,17 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-09
-**Active Feature:** HPROF heap dump analysis — plan `docs/design/hprof-large-file-performance.md` (§6.1 task split, feat-083 … feat-096)
+**Last Updated:** 2026-12-10
+**Active Feature:** HPROF heap dump analysis — feat-083 … feat-096 all done (plan `docs/design/hprof-large-file-performance.md`)
 
 ### What's Done
 
-- [x] Plan reviewed (§8 decisions: Safari > 3 GB via CLI accepted; keep_unreachable switch needed; CLI via GitHub Release + web link; v1 formats = HotSpot 1.0.1/1.0.2 + gz, Android records skipped)
-- [x] feat-083 corpus capture script + fixtures (JDK 21/8, -all, -gz, class histograms); local corpus 0.2 / 0.7 / 2.6 GB in ~/.cache/jblock-heap-corpus
-- [x] feat-084 S1 wasm64: pass in Chrome 157 and Firefox 158 (≤ 15% slower; Firefox kills the worker near 16 GiB)
-- [x] feat-085 workspace + crates/jblock-heap + separate heap wasm (core wasm byte-identical)
-- [x] feat-086 push scanner / visitors / ReadAt + block cache / truncation (matches independent Python reference)
-- [x] feat-087 S2: ~2.1 GB/s scan in Chrome; opt-level 3, no simd, 16 MiB FileReaderSync chunks
-- [x] feat-088 streaming summary + CLI (`jblock x.hprof`, 2.6 GB in 0.43 s / 23 MB RSS); shallow sizes match the JVM histogram (≥95% rows exact on JDK 21)
-- [x] feat-089 gzip HPROF: HotSpot -gz multi-member (DecompressionStream cannot), Rust inflate in CLI + wasm, block random access
-- [x] feat-090 web heap page: lazy worker, progress + cancel, histogram paging; 2.6 GB in 1.79 s in Chrome
+- [x] Plan + review decisions (§8), task split §6.1
+- [x] M0: feat-083 corpus / fixtures, feat-084 S1 wasm64 (Chrome + Firefox), feat-087 S2 scan throughput (~2.1 GB/s wasm), S3 HotSpot -gz layout (feat-089)
+- [x] M1: feat-085 workspace + heap crate, feat-086 push scanner, feat-088 streaming summary + CLI, feat-089 gzip (Rust inflate everywhere), feat-090 web heap page
+- [x] M2: feat-091 object index (29.8 B/object), feat-092 dominators / retained / root paths, feat-093 memory estimate (within 1%), feat-094 dominator UI (web + CLI)
+- [x] M3: feat-095 optional wasm64 engine + runtime choice; feat-096 CLI GitHub Release + web links
+- Headline: 2.6 GB / 49.4 M-object dump → summary 1.8 s, full dominator analysis 12.0 s (Chrome wasm32) / 12.5 s (wasm64), Firefox wasm64 20.1 s; CLI summary 0.43 s, index + dominators ~8 s natively.
 
 ### What's In Progress
 
@@ -23,24 +20,30 @@
 
 ### What's Next
 
-1. feat-091 object index (IdMap, HeapIndex, CSR) → feat-092 dominators / retained / GC root paths → feat-093 estimate + degrade → feat-094 UI.
-2. feat-095 wasm64 artifact (S1 passed), feat-096 CLI GitHub Release + web link.
+1. Optional local parity check with Eclipse MAT 1.17 (downloaded to ~/.cache/jblock-mat; running it was not permitted in this session).
+2. Publish: push `main`, then tag `v0.1.0` to exercise the new release job (both outward-facing; not done).
+3. M4 only if real dumps need it: OPFS index cache, `.jbidx`, dominators in a separate worker, multi-worker scanning; OQL / object inspector / OOM correlation belong to a separate feature-layer design.
 
 ### Decisions Made
 
 - Heap analyzer is its own crate / wasm module; `default-members = ["."]` because wasm-pack at the root otherwise bindgens the heap artifact; all gates use `cargo test --workspace`.
-- Gzip is inflated in Rust everywhere (browser DecompressionStream rejects multi-member gzip).
-- wasm32 single allocations are capped at 2 GiB; wasm64 budget ≤ 12 GiB (Firefox kills the worker instead of failing allocation).
-- Shallow-size blind spots shared with MAT (VM-injected fields, @Contended padding, Class mirrors) are documented, not patched.
+- Gzip is inflated in Rust everywhere (browser DecompressionStream rejects multi-member gzip); HotSpot -gz gets random access through its member table.
+- Shallow sizes share MAT's blind spots (VM-injected fields, @Contended padding, Class mirrors) — documented, not patched.
+- keep_unreachable seeds each unreachable component at its entry points (a garbage chain head retains the chain).
+- Engine choice happens before the summary (session lives in one module's memory): estimated dump > 2 GiB + Memory64 → wasm64; otherwise a "64-bit engine" button when the wasm32 estimate does not fit.
+- Vite workers build as ES modules (dynamic import of the optional wasm64 build).
 
 ### Unresolved Risks
 
-- Browser verification scripts live in /tmp/jblock-browser (puppeteer-core), not in the repo gates (same as before).
-- Main JS bundle +37 kB (heap UI + 8-locale catalog are not lazy-loaded).
+- Dominator results are verified against an independent Cooper–Harvey–Kennedy implementation, brute-force retained sizes and exact workload assertions, but not yet against Eclipse MAT itself.
+- The release job has only been dry-run locally; the first real tag will be its first run. The CI wasm64 step needs nightly (continue-on-error).
+- Browser verification scripts live in /tmp/jblock-browser (puppeteer-core), not in the repo gates; large-corpus numbers come from local runs (~/.cache/jblock-heap-corpus, never committed).
+- Main JS bundle +68 kB vs before the heap work (heap UI + 8-locale catalog are not lazy-loaded).
 
 ### Evidence
 
-- `./init.sh` exit 0; cargo 191 + 30 tests; e2e 96/96 PASS; browser check-090 all ✓ (see feat-090 evidence).
+- `./init.sh` exit 0: cargo 193 root + 47 heap tests; lint / typecheck / build ok; e2e 96/96 PASS (harness/e2e-results.json).
+- Browser: /tmp/jblock-browser/check-090.mjs, check-094.mjs, check-095.mjs (Chrome 157 + Firefox 158), check-096.mjs — all ✓, no page errors.
 
 ---
 
