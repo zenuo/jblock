@@ -1787,6 +1787,35 @@ FEATURE_CHECKS["feat-082"] = {
   ],
 };
 
+// --- HPROF heap dump analysis (docs/design/hprof-large-file-performance.md) ---
+
+const HEAP_FIXTURES = [
+  "jdk21-all.hprof.gz",
+  "jdk21-live.hprof.gz",
+  "jdk21-hotspot-gz.hprof.gz",
+  "jdk8-live.hprof.gz",
+];
+
+FEATURE_CHECKS["feat-083"] = {
+  cargo: [],
+  static: [
+    () => {
+      const bad = HEAP_FIXTURES.filter((n) => {
+        const rel = `tests/fixtures/heap/${n}`;
+        return !fileNonEmpty(rel, 100_000) || statSync(path.join(ROOT, rel)).size >= 2 * 1024 * 1024;
+      });
+      return { ok: bad.length === 0, detail: bad.length ? `missing or ≥ 2 MB: ${bad.join(", ")}` : "4 real HotSpot dump fixtures, each < 2 MB" };
+    },
+    () => ({
+      ok:
+        ["jdk21", "jdk8"].every((v) => /^\s*\d+:\s+10000\s+\d+\s+HeapWorkload\$Node\b/m.test(readText(`tests/fixtures/heap/${v}-live.histo.txt`))) &&
+        containsAll("scripts/capture-heap-dumps.sh", ["GC.heap_dump -all", "GC.heap_dump -gz=1", "GC.class_histogram", "corpus)"]) &&
+        contains("scripts/heap-capture/HeapWorkload.java", "jblock.scaleMB"),
+      detail: "capture script (fixtures / corpus) + reference class histograms",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

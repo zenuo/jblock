@@ -1086,13 +1086,13 @@
       "name": "Heap dump corpus capture + small HPROF fixtures (S4)",
       "description": "scripts/capture-heap-dumps.sh + HeapWorkload.java generate real HotSpot dumps (leak map, duplicate strings, deep linked list, large arrays, many threads). Small fixtures are committed; 100 MB / 1 GB / 4 GB corpus stays local. Design: docs/design/hprof-large-file-performance.md.",
       "dependencies": [],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Script captures dumps with jcmd GC.heap_dump from JDK 21 (1.0.2) and JDK 8 (1.0.1 when the heap allows it), plus a -gz variant",
         "Committed fixtures under tests/fixtures/heap/ are each < 2 MB",
         "Local corpus sizes are parameterized and documented, never committed"
       ],
-      "evidence": ""
+      "evidence": "scripts/capture-heap-dumps.sh + scripts/heap-capture/HeapWorkload.java (Java 8 source level). fixtures mode: Temurin 21 -all / live / HotSpot -gz=1 dumps + class histogram, Temurin 8u512 live dump + histogram → tests/fixtures/heap/ (gzip -9n, 0.49–1.47 MB each; README documents exact workload counts). Findings: 8u512 also writes JAVA PROFILE 1.0.2 (1.0.1 covered by converting a fixture in tests); HotSpot -gz = gzip members with header comment 'HPROF BLOCKSIZE=1048576' (S3 input). corpus mode (local only, ~/.cache/jblock-heap-corpus): scale 100 / 512 / 2048 → 0.2 GB / 3.8 M objects, 0.7 GB / 13.4 M, 2.6 GB / 49.4 M. e2e: fixture sizes + Node count in both histograms."
     },
     {
       "id": "feat-084",
