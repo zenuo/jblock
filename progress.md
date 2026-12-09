@@ -2,6 +2,33 @@
 
 ## Current State
 
+**Last Updated:** 2026-12-09
+**Active Feature:** HPROF heap dump analysis — design only (no code, no feature_list entries yet)
+
+### What's Done
+
+- [x] Brainstormed browser-side hprof parsing / OQL / OOM analysis on the current Rust→WASM + React stack
+- [x] Draft plan `docs/design/hprof-large-file-performance.md`: large-file / performance architecture, decision register (D01–D22 two-way doors, U1–U4 one-way doors), capacity model, milestones M0–M4
+
+### What's Next
+
+1. Review the draft (open questions §8), then run M0 spikes S1–S4 (wasm64 feasibility, scan throughput, gz random access, local heap-dump corpus).
+2. After review, register features from feat-083 in `feature_list.json` with e2e checks.
+3. Separate design doc for the feature layer (Leak Suspects, OQL as a strict MAT subset, object browser, OOM correlation with GC logs / thread dumps).
+
+### Unresolved Risks
+
+- wasm64: Rust target is tier 3 (nightly + build-std); wasm-bindgen memory64 support unverified (S1). Safari stable lacks Memory64 (27.3 beta adds it).
+- Capacity / throughput numbers in the plan are estimates until S2 / M2 measurements.
+
+### Evidence
+
+- Docs-only session; `./init.sh` not re-run (no code or build config changed).
+
+---
+
+## Previous Session (2026-11-13)
+
 **Last Updated:** 2026-11-13
 **Active Feature:** GC log analysis — feat-068 … feat-082 all done (recommended order completed)
 

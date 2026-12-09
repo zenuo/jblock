@@ -1,0 +1,199 @@
+# HPROF 堆转储分析 — 大文件 / 高性能技术方案
+
+> 状态：**草案，待评审**（2026-12-09）。本文只覆盖与大文件和性能相关的架构：I/O、索引、内存、构建产物、并行、缓存。功能层的内容（Leak Suspects 规则、OQL、对象浏览 UI、与 GC 日志 / 线程转储联动）另写设计文档，本文只为它们预留接口。
+>
+> 本文中的数值（每对象字节数、吞吐、容量分级）都是**估算**，由 §6 的 M0 原型和 M2 实测校准后再回填。
+
+## 1. 目标与边界
+
+在浏览器本地解析 `.hprof`，不上传任何数据，并尽可能支持大文件。超出浏览器能力时，给出明确的降级路径，而不是在跑了几分钟之后 OOM 崩溃。
+
+| 档位 | dump 规模（估算） | 路径 |
+| --- | --- | --- |
+| A | 约 3 GB 以下（约 4000–5000 万对象） | wasm32 构建，所有现代浏览器 |
+| B | 约 3–12 GB | wasm64 构建，仅在运行时检测到 Memory64 且预估峰值超过 wasm32 预算时加载 |
+| C | 约 12 GB 以上，或 dump 位于服务器上 | CLI 原生建索引（mmap），浏览器只加载索引文件 |
+
+背景：Memory64 已在 Chrome/Edge 133、Firefox 134 发布；Safari 稳定版尚不支持，27.3 beta 已加入。浏览器 JS API 把 WASM 内存上限限制在 16 GB。wasm64 有边界检查开销，同样的代码比 wasm32 慢，所以只在确有需要时使用。
+
+**本方案不做**：OQL 语法与求值、Leak Suspects 规则细节、UI 设计、IBM PHD / OpenJ9 格式、移动端、服务端上传。Android hprof 变体列为开放问题（§8）。
+
+## 2. 决策原则：尽量做成双向门
+
+让决策可逆的四种手段：
+
+1. **藏在接口后面**：算法只依赖 trait，或字段私有、只暴露方法的结构体。更换实现时不动调用方。
+2. **格式带版本号，缓存可丢弃**：任何落盘或跨进程的格式都写入版本号，不匹配就重建。在对外承诺兼容之前，一律标记为实验性。
+3. **先用数据验证，再定下来**：不确定的选项先做限时原型（M0），并写明通过 / 放弃的标准。
+4. **能推迟就推迟**：本期用不到的能力（多线程、外存算法、公开索引格式）只保留结构上的可切分性，不实现。
+
+做不成双向门的决策单独列在 §4，作为评审重点。
+
+## 3. 决策登记表（双向门）
+
+| ID | 决策点 | 本期选择 | 为什么可逆 | 复审触发条件 |
+| --- | --- | --- | --- | --- |
+| D01 | I/O 来源 | 顺序读取由调用方分块 `feed(&[u8])` 推给扫描器；随机读取通过同步的 `trait ReadAt { fn read_at(&mut self, off: u64, buf: &mut [u8]) }` 加块 LRU 缓存。Web 用 `File.slice` + `FileReaderSync`，CLI 用 mmap | 核心代码不接触 `File`。新增来源（OPFS、gz 块、HTTP Range）只需新写一个适配器 | 出现没有 `FileReaderSync` 的运行环境 |
+| D02 | 扫描器结构 | push 状态机，向外发出 visitor 事件。直方图、id 收集、引用收集各是一个 visitor | 增删分析只需增删 visitor，不改扫描器 | — |
+| D03 | 对象下标类型 | `ObjIdx(u32)` newtype，上限 42.9 亿个对象，远超 16 GB 内存能容纳的数量 | 只需改一处定义 | — |
+| D04 | id → 下标映射 | `enum IdMap { Shifted32, Full64 }`。对象下标取 id 排序后的名次，所以排序后的数组同时充当下标 → id 的反查表。`Shifted32` 存 `(id - min_id) >> 3` 的 u32，前提是所有 id 都按 8 字节对齐且跨度小于 32 GiB；不满足时自动用 `Full64` | 新增一个枚举分支即可；调用方只用 `lookup` / `id_of` | profiling 显示二分查找是热点时，加一层高位桶索引 |
+| D05 | 索引存储 | `HeapIndex` 采用列式存储（SoA），字段私有，只通过方法访问。Pass 1 结束后按精确计数用 `try_reserve_exact` 一次分配 | 每列的物理表示（`Vec`、OPFS、wasm 外的 JS ArrayBuffer）可以单独替换 | 实测峰值超出 §5.3 的预算 |
+| D06 | 大小列 | `enum SizeColumn { Units8(Vec<u32>), Bytes(Vec<u64>) }`。默认以 8 字节为单位存 u32，可覆盖 32 GiB；总堆超过 32 GiB 时（只会出现在 C 档 / CLI）自动改用 u64 | 枚举分支 | — |
+| D07 | 文件偏移列 | 每 4 GiB 一个分区，存一张分区基址表，每个对象只存 u32 偏移 | 藏在访问方法后面 | — |
+| D08 | 支配树算法 | `fn immediate_dominators(fwd: &Csr, rev: &Csr, roots) -> Vec<ObjIdx>`。先实现**迭代版** Semi-NCA 或 Lengauer-Tarjan（任选其一） | 函数签名固定，可以替换算法，也可以拿另一个算法做交叉校验 | M2 实测耗时超出预算 |
+| D09 | 支配树在哪里算 | 先和索引放在同一个 Worker 里 | 改成独立 Worker 只是消息协议的变化：把 CSR 拷贝出去，算完返回 idom，然后 terminate，峰值随实例一起释放 | M2 实测峰值超出 wasm32 预算 |
+| D10 | Path to GC Roots | 从 GC Roots 做一次 BFS，记录父指针（4 B/对象），给出最短的一条路径。多条路径时按需扫描 | 以后要做全量反向图或"合并最短路径"，可以在现有结构上叠加 | 需要对标 MAT 的 *Merge Shortest Paths* |
+| D11 | 前驱边 | 反向 CSR 只在支配树计算期间临时存在，算完就释放 | 改为常驻只需删掉释放逻辑 | D10 升级为全量反向图时 |
+| D12 | 构建产物 | heap 拆成独立 crate `crates/jblock-heap`，编译成独立的 wasm 模块，配合独立的 `heap.worker.ts`，按需懒加载。现有的线程转储 / GC 产物不变 | 合并回去只需改构建配置。注意：拆分**越早越便宜**，因此放在 M1 第一步 | — |
+| D13 | 优化级别 | 根 `Cargo.toml` 中加 `[profile.release.package.jblock-heap] opt-level = 3`，heap 的构建脚本单独开启 `+simd128`。线程转储 / GC 保持 `"z"` | 一行配置 | S2 的吞吐数据 |
+| D14 | wasm64 | 作为可选的第二个产物；运行时检测，且预估峰值超过 wasm32 预算时才加载。代码里不为此写 `cfg` 分支（遵守 D03–D07 的显式整数宽度） | 放弃时 B 档并入 C 档（改走 CLI），A 档不受影响 | S1 的结果；Safari 27.3 稳定版发布 |
+| D15 | 并发 | 单线程，但扫描器可以按 `HEAP_DUMP_SEGMENT` 切分，visitor 的结果可合并（直方图相加，id 列表归并） | 以后加多 Worker 分段扫描，不需要改数据结构。SharedArrayBuffer（需要 COOP/COEP）不在本期 | M1/M2 基准显示 Pass 1 受 CPU 限制而非 I/O |
+| D16 | Worker 协议 | `HeapSession` 的状态留在 wasm 内（沿用 `GcSession` 的模式），UI 分页拉取。消息带协议版本，进度事件间隔不超过 250 ms，取消直接 terminate | 内部协议，随时可以调整 | — |
+| D17 | `.gz` 输入 | 在适配器层处理：如果头部带分块随机访问标记（据称 HotSpot `-gz` 写入 `HPROF BLOCKSIZE`，**S3 验证**），就建块偏移表做随机访问；否则用 `DecompressionStream` 解压到 OPFS | 两种方式都只是 D01 的适配器 | S3 的结果 |
+| D18 | 索引缓存 | 存在 OPFS 中，**可以随时丢弃**。缓存键 = 文件名 + 大小 + mtime + 前 1 MiB 的 SHA-256（复用 `web/src/sha256.ts`），并带格式版本号，版本不匹配就重建 | 缓存失效的唯一代价是重新解析 | — |
+| D19 | CLI 导出索引 `.jbidx` | 与 D18 使用同一格式，标记为**实验性**：不承诺兼容，版本不符时拒绝打开并提示重新生成 | 不承诺兼容就仍是双向门 | 用户开始跨版本保存或分享 `.jbidx` 时，再决定是否承诺兼容（届时变为单向门，需要单独评审） |
+| D20 | 基本类型数组 | Pass 1 只记录偏移和长度，不读内容。需要时（字符串值、OQL）通过 `ReadAt` 读取 | 以后要缓存某些内容（比如字符串去重分析）时，再加一个 visitor | — |
+| D21 | 预估与降级 | 读完文件头和第一个段后，估算对象数和峰值内存，超出预算时提示改用 wasm64 或 CLI。所有大块分配都用 `try_reserve`，失败时返回错误，不 trap | 阈值是常量，跟着 §5.3 的实测结果调整 | M2 实测 |
+| D22 | 截断 / 损坏文件 | 扫描器在最后一条完整记录处停下，输出诊断信息，并基于已读部分继续分析（OOM 时生成的 dump 经常不完整） | 策略可调整（比如改为严格模式） | — |
+
+## 4. 无法完全做成双向门的决策（评审重点）
+
+| ID | 决策 | 为什么难以回头 | 选择与依据 | 缓解措施 |
+| --- | --- | --- | --- | --- |
+| U1 | **随机读是同步的**（D01 的 `ReadAt`） | 索引构建、对象浏览、未来的 OQL 求值都会假设读取是同步的。改成 async 等于改遍整个调用栈 | `FileReaderSync` 和 OPFS `SyncAccessHandle` 都是 Worker 内的同步 API，主流浏览器都支持；CLI 的 mmap 本身就是同步的 | 核心代码只运行在 Worker 中。提供批量接口 `read_many(sorted_offsets)`，以后如果真要换成 async 实现，只需在批量边界上 await |
+| U2 | **内存内算法** | 支配树等算法按"随机访问内存"设计，外存版本是另一套算法 | 接受这一点。超大规模的出路是 wasm64（B 档）和 CLI 原生（C 档），不做外存算法 | D05 把存储藏在接口后面，冷数据列可以移出 wasm 内存，降低峰值 |
+| U3 | **用户可见的数值口径**：浅大小的启发式（对象头、压缩指针）、不可达对象是否计入、weak/soft/phantom 引用在 retained size 和路径中的处理 | 用户会拿这些数字和 MAT 比对，默认口径一旦发布就很难再改 | 默认对齐 Eclipse MAT，有差异的地方在 UI 上标注 | 口径参数化（`AnalysisOptions`），结果中记录所用的口径，以后可以新增选项而不改默认值 |
+| U4 | 公开的索引格式 | 一旦承诺兼容就必须长期维护 | 本期不承诺（见 D19） | — |
+
+OQL 语法属于单向门（应为 MAT OQL 的严格子集），放到功能设计文档中评审。
+
+## 5. 架构
+
+```
+File / Blob ─► Source 适配器 (D01/D17) ─► Scanner（push, D02）─► Visitors
+                   │ ReadAt + 块缓存                                    │
+                   │                                                    ▼
+                   └─────────────────────────────► HeapIndex（列式, D03–D07）
+                                                            │
+                                     Graph：正向 CSR / 临时反向 CSR (D11)
+                                                            │
+                                 Dominators (D08/D09) · RootPaths (D10)
+                                                            │
+                                       HeapSession（wasm 导出, D16）
+                                                            │
+                                      heap.worker.ts ─► UI（分页）
+```
+
+### 5.1 crate 布局
+
+根 `Cargo.toml` 升级为 workspace 根，同时保留现有的 `jblock` package。`jblock-heap` 在 wasm 侧单独构建。CLI 通过 `cli` feature 引入可选依赖 `jblock-heap`，因此现有的线程转储 / GC wasm 产物不包含 heap 代码。
+
+```
+crates/jblock-heap/
+  src/
+    lib.rs          # 纯 Rust 入口，可在主机上 cargo test
+    source.rs       # ReadAt、块 LRU 缓存、mmap 适配器（仅 host）
+    hprof/          # 记录格式、push 扫描器、visitor trait
+    idmap.rs        # D04
+    index.rs        # HeapIndex 列式存储（D05–D07）
+    csr.rs
+    dominator.rs    # D08，迭代实现
+    roots.rs        # D10
+    histogram.rs
+    estimate.rs     # D21
+    wasm.rs         # HeapSession 绑定（cfg(target_arch = "wasm32"/"wasm64")）
+```
+
+构建：在 `web/package.json` 中增加 `wasm:heap`（wasm-pack → `web/src/wasm-heap/`）。如果 S1 通过，再增加 `wasm:heap64`（nightly + `-Zbuild-std`，然后用 wasm-bindgen CLI 生成 `web/src/wasm-heap64/`）。
+
+### 5.2 Pass 流程
+
+1. **Pass 1（顺序扫描整个文件）**：读文件头，以及 UTF8 / LOAD CLASS / STACK TRACE / STACK FRAME 记录；在 HEAP_DUMP(_SEGMENT) 中收集 CLASS_DUMP（字段布局）和 GC root。每个对象记录 id、类、偏移，数组额外记录长度；基本类型数组跳过内容（D20）。同时统计各类计数，用于精确预分配。
+2. **排序**：对 id 做基数排序得到名次，构建 `IdMap`，并按名次重排各列。排序用的临时空间在 Pass 2 之前释放。
+3. **Pass 2（只读实例和对象数组所在的区间）**：解析出边。每个对象出度的上界（实例取类布局中对象类型字段的数量，对象数组取长度）在 Pass 1 之后就已知，所以 CSR 按上界预分配，填充完再原地压缩掉 null 引用。
+4. **Pass 3（纯内存计算）**：从 GC root 出发做 BFS，得到父指针和可达性；构建临时反向 CSR，计算 idom；按支配树后序累加得到 retained size；最后释放反向 CSR（D11）。
+
+所有图遍历都必须是**迭代实现**：wasm 下 Rust 默认的栈约 1 MB，百万节点的链表用递归会栈溢出。
+
+### 5.3 容量模型（估算，待 M2 校准）
+
+| 列 | 常驻（B/对象） | 仅峰值（B/对象） |
+| --- | --- | --- |
+| id（u64，兼作下标 → id；`Shifted32` 时为 4） | 8 | — |
+| 类（u32） | 4 | — |
+| 文件偏移（u32 + 分区表） | 4 | — |
+| 数组长度（稀疏） | ≈0.5 | — |
+| 正向 CSR（偏移 4 + 边约 2.5×4） | 14 | — |
+| BFS 父指针 | 4 | — |
+| idom | 4 | — |
+| retained（u32，8 字节为单位） | 4 | — |
+| 反向 CSR | — | 14 |
+| 支配树算法的临时数组 | — | ≈16 |
+| **合计** | **≈42** | **+≈30 → 峰值 ≈72** |
+
+WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象估算，4 GiB 大约能容纳 5500 万对象（还要扣掉读取块、缓存和 JS 胶水的开销）。如果 D09 改成独立 Worker，主实例的峰值接近常驻的约 42 B/对象，估算可以提升到约 8000 万对象。
+
+### 5.4 性能预算（初值，S2 后校准）
+
+| 指标 | 目标 |
+| --- | --- |
+| Pass 1 吞吐（wasm32，开发机 NVMe） | ≥ 300 MB/s |
+| 1 GB dump：摘要 + 直方图首屏 | < 5 s |
+| 1 GB dump：完整索引 + 支配树 | < 30 s |
+| 进度事件间隔 | ≤ 250 ms |
+| 取消 | < 100 ms（terminate） |
+| UI 分页往返 | < 50 ms |
+| 主线程 | 没有超过 50 ms 的长任务 |
+| 包体积 | heap wasm 不计入首屏，懒加载；现有 wasm 体积不变 |
+
+## 6. 里程碑
+
+### M0：限时原型（每项限时 1–2 天，带通过 / 放弃标准）
+
+| 原型 | 内容 | 产出 / 决策 |
+| --- | --- | --- |
+| S1 wasm64 可行性 | nightly + `-Zbuild-std` + wasm-bindgen 导出一个函数，分配并写满 5 GiB，在 Chrome / Firefox 中跑通；同一份代码分别测 wasm32 / wasm64 的速度 | 通过：D14 进入 M3。失败：B 档并入 C 档，M1 / M2 不受影响 |
+| S2 扫描吞吐 | 一个最小的记录遍历器，对比 `opt-level` z / s / 3、块大小 1 / 4 / 16 MiB，以及 `FileReaderSync` 与异步 `slice` 预读 | MB/s 对比表，据此确定 D13、D01 的参数和 §5.4 的预算 |
+| S3 gz 随机访问 | 用 `jcmd <pid> GC.heap_dump -gz=1` 实测 gzip 头部 | 确定 D17 采用哪种方式 |
+| S4 语料 | `scripts/capture-heap-dumps.sh` + `HeapWorkload.java`：静态 Map 泄漏、大量重复字符串、10⁶ 节点的深链表、大数组、类加载器泄漏、大量线程。在本地生成 100 MB / 1 GB / 4 GB 三档（**不入库**），另外入库一个小于 2 MB 的小 fixture；用 MAT headless 跑出的结果作为本地对照 | 后续所有基准和正确性验证的数据基础 |
+
+### M1：流式摘要（P0）
+
+- 第一步做 crate 拆分（D12）、workspace 和构建脚本，并更新 `init.sh` 和 CI。
+- Source / Scanner / visitor（D01、D02、D20、D22）。
+- 产出：摘要、类直方图（数量和浅大小）、线程栈、大数组 Top N、GC root 统计。
+- `HeapSession` v1 + `heap.worker.ts`；导入时在二进制嗅探**之前**识别 `JAVA PROFILE 1.0.x` 魔数。
+- CLI：`jblock heap <file>` 输出摘要。
+- **完成标准**：4 GB dump 在 wasm 内存小于 256 MB 的条件下跑完；吞吐达到 §5.4 的预算。
+
+### M2：索引与支配树（P1 的性能底座）
+
+- IdMap、HeapIndex、CSR、BFS、支配树、retained size（D03–D11），预估与降级（D21）。
+- **完成标准**：1 GB dump 小于 30 s；各阶段的峰值内存实测并回填 §5.3；10⁶ 节点深链表不会栈溢出；直方图与 MAT 完全一致，Top 支配者的 retained size 与 MAT 的偏差在约定范围内（U3）。
+
+### M3：wasm64 产物（S1 通过时才做）
+
+- 第二个构建产物、运行时检测、按预估峰值选择加载哪个包；所有手写操作 `memory.buffer` 的代码统一用 `Number()` 转换指针（memory64 下指针是 BigInt）。
+
+### M4：按需优化（只有 M2 数据显示有需要才做）
+
+- OPFS 索引缓存（D18）、CLI 导出 `.jbidx`（D19）、独立的支配树 Worker（D09）、多 Worker 分段扫描（D15）。
+
+评审通过后，再按里程碑在 `feature_list.json` 中登记功能条目（从 feat-083 开始），每条附带 `scripts/e2e-features.mjs` 检查。
+
+## 7. 测试与基准
+
+- **单元测试**：在 `jblock-heap` 中用 `cargo test`。主机是 64 位，等于已经覆盖了 wasm64 的指针宽度；wasm32 的 32 位溢出边界另外用 `wasm-bindgen-test` 补测。
+- **构造型用例**：写一个测试用的 hprof 生成器，覆盖截断文件、id 不对齐（强制走 `Full64`）、深链表、环、不可达对象、超长数组、多个段。
+- **健壮性**：可选用 `cargo-fuzz` 测试扫描器，目标是任意输入都不 panic。
+- **对照**：本地用 MAT headless（`ParseHeapDump.sh`）的直方图和 Top 支配者结果做对照。
+- **基准**：每个阶段记录耗时、MB/s、峰值 `memory.buffer.byteLength`，写入 `progress.md`。e2e 对入库的小 fixture 断言结果，并设一个宽松的时间上限。
+- **验证门禁**：`init.sh` 和 CI 增加 heap crate 的测试与 wasm 构建；wasm64 构建作为 CI 的可选任务，失败不阻塞。
+
+## 8. 开放问题
+
+1. §1 的容量分级阈值取决于 S2 和 M2 的实测结果，评审时先按估算值接受。
+2. 在 Safari 27.3 稳定版普及之前，Safari 用户打开超过 3 GB 的 dump 只能走 CLI，是否接受？
+3. U3：默认完全对齐 MAT（丢弃不可达对象），是否还需要提供"包含不可达对象"的开关？
+4. C 档依赖本地安装 jblock CLI，目前 CLI 还没有分发渠道（cargo install / Release 二进制），是否需要一起规划？
+5. 是否支持 Android hprof（`JAVA PROFILE 1.0.3`，带额外的记录类型）？
