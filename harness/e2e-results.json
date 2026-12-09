@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T14:26:10.251Z",
+  "generated_at": "2026-12-09T14:42:15.738Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 220,
+    "cargo_passed": 221,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3008,13 +3008,28 @@
     {
       "id": "feat-090",
       "name": "Web heap session, worker, import detection, summary page (M1)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:summary_histogram_query_sorts_filters_and_pages",
           "ok": true,
-          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
+          "detail": "passed as summary::tests::summary_histogram_query_sorts_filters_and_pages"
+        },
+        {
+          "name": "static:import-files tests incl. HPROF sniffing (plain, HotSpot -gz, gzip)",
+          "ok": true,
+          "detail": "import-files tests incl. HPROF sniffing (plain, HotSpot -gz, gzip)"
+        },
+        {
+          "name": "static:lazy heap worker: synchronous FileReaderSync slices, Rust gzip, cancel = terminate, crash reported",
+          "ok": true,
+          "detail": "lazy heap worker: synchronous FileReaderSync slices, Rust gzip, cancel = terminate, crash reported"
+        },
+        {
+          "name": "static:heap detected before the binary skip, progress + cancel overlay, heap report page, 8 locales, README",
+          "ok": true,
+          "detail": "heap detected before the binary skip, progress + cancel overlay, heap report page, 8 locales, README"
         }
       ]
     },

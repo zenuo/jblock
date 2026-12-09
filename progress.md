@@ -3,27 +3,44 @@
 ## Current State
 
 **Last Updated:** 2026-12-09
-**Active Feature:** HPROF heap dump analysis — design only (no code, no feature_list entries yet)
+**Active Feature:** HPROF heap dump analysis — plan `docs/design/hprof-large-file-performance.md` (§6.1 task split, feat-083 … feat-096)
 
 ### What's Done
 
-- [x] Brainstormed browser-side hprof parsing / OQL / OOM analysis on the current Rust→WASM + React stack
-- [x] Draft plan `docs/design/hprof-large-file-performance.md`: large-file / performance architecture, decision register (D01–D22 two-way doors, U1–U4 one-way doors), capacity model, milestones M0–M4
+- [x] Plan reviewed (§8 decisions: Safari > 3 GB via CLI accepted; keep_unreachable switch needed; CLI via GitHub Release + web link; v1 formats = HotSpot 1.0.1/1.0.2 + gz, Android records skipped)
+- [x] feat-083 corpus capture script + fixtures (JDK 21/8, -all, -gz, class histograms); local corpus 0.2 / 0.7 / 2.6 GB in ~/.cache/jblock-heap-corpus
+- [x] feat-084 S1 wasm64: pass in Chrome 157 and Firefox 158 (≤ 15% slower; Firefox kills the worker near 16 GiB)
+- [x] feat-085 workspace + crates/jblock-heap + separate heap wasm (core wasm byte-identical)
+- [x] feat-086 push scanner / visitors / ReadAt + block cache / truncation (matches independent Python reference)
+- [x] feat-087 S2: ~2.1 GB/s scan in Chrome; opt-level 3, no simd, 16 MiB FileReaderSync chunks
+- [x] feat-088 streaming summary + CLI (`jblock x.hprof`, 2.6 GB in 0.43 s / 23 MB RSS); shallow sizes match the JVM histogram (≥95% rows exact on JDK 21)
+- [x] feat-089 gzip HPROF: HotSpot -gz multi-member (DecompressionStream cannot), Rust inflate in CLI + wasm, block random access
+- [x] feat-090 web heap page: lazy worker, progress + cancel, histogram paging; 2.6 GB in 1.79 s in Chrome
+
+### What's In Progress
+
+- [ ] (none)
 
 ### What's Next
 
-1. Review the draft (open questions §8), then run M0 spikes S1–S4 (wasm64 feasibility, scan throughput, gz random access, local heap-dump corpus).
-2. After review, register features from feat-083 in `feature_list.json` with e2e checks.
-3. Separate design doc for the feature layer (Leak Suspects, OQL as a strict MAT subset, object browser, OOM correlation with GC logs / thread dumps).
+1. feat-091 object index (IdMap, HeapIndex, CSR) → feat-092 dominators / retained / GC root paths → feat-093 estimate + degrade → feat-094 UI.
+2. feat-095 wasm64 artifact (S1 passed), feat-096 CLI GitHub Release + web link.
+
+### Decisions Made
+
+- Heap analyzer is its own crate / wasm module; `default-members = ["."]` because wasm-pack at the root otherwise bindgens the heap artifact; all gates use `cargo test --workspace`.
+- Gzip is inflated in Rust everywhere (browser DecompressionStream rejects multi-member gzip).
+- wasm32 single allocations are capped at 2 GiB; wasm64 budget ≤ 12 GiB (Firefox kills the worker instead of failing allocation).
+- Shallow-size blind spots shared with MAT (VM-injected fields, @Contended padding, Class mirrors) are documented, not patched.
 
 ### Unresolved Risks
 
-- wasm64: Rust target is tier 3 (nightly + build-std); wasm-bindgen memory64 support unverified (S1). Safari stable lacks Memory64 (27.3 beta adds it).
-- Capacity / throughput numbers in the plan are estimates until S2 / M2 measurements.
+- Browser verification scripts live in /tmp/jblock-browser (puppeteer-core), not in the repo gates (same as before).
+- Main JS bundle +37 kB (heap UI + 8-locale catalog are not lazy-loaded).
 
 ### Evidence
 
-- Docs-only session; `./init.sh` not re-run (no code or build config changed).
+- `./init.sh` exit 0; cargo 191 + 30 tests; e2e 96/96 PASS; browser check-090 all ✓ (see feat-090 evidence).
 
 ---
 

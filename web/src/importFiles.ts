@@ -32,6 +32,14 @@ export interface FileLike {
   text(): Promise<string>;
   /** Present on real Files; needed to gunzip `.gz` logs (feat-082). */
   stream?: () => ReadableStream<Uint8Array>;
+  /** The real File behind a wrapper (heap dumps go to the worker as Files, feat-090). */
+  file?: File;
+}
+
+/** The structured-cloneable File behind a FileLike, if any. */
+export function asFile(f: FileLike): File | null {
+  if (typeof File !== "undefined" && f instanceof File) return f;
+  return f.file ?? null;
 }
 
 /** Minimal FileSystemEntry surface (drag-and-drop directories). */
@@ -62,6 +70,61 @@ async function gunzipText(file: FileLike): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+const HPROF_MAGIC = [..."JAVA PROFILE "].map((c) => c.charCodeAt(0));
+
+/** HPROF heap dump header (`JAVA PROFILE 1.0.x`, feat-090). */
+export function isHprofHead(bytes: Uint8Array): boolean {
+  return bytes.length >= HPROF_MAGIC.length && HPROF_MAGIC.every((b, i) => bytes[i] === b);
+}
+
+/** Compressed bytes inflated to tell a gzipped heap dump from a gzipped log. */
+export const GZIP_SNIFF_BYTES = 64 * 1024;
+
+/**
+ * Whether gzip data starts with an HPROF header. Only the first member is
+ * inflated (HotSpot `-gz` dumps have many; DecompressionStream stops at the
+ * second one, which does not matter for the first bytes).
+ */
+async function gzipHoldsHprof(head: ArrayBuffer): Promise<boolean> {
+  if (typeof DecompressionStream === "undefined") return false;
+  const gunzip = new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>;
+  const reader = new Blob([head]).stream().pipeThrough(gunzip).getReader();
+  const got: number[] = [];
+  try {
+    // Reads are pending before data arrives, so chunks are delivered even if the
+    // truncated input makes the stream error right after.
+    while (got.length < HPROF_MAGIC.length) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      got.push(...value.subarray(0, HPROF_MAGIC.length - got.length));
+    }
+  } catch {
+    /* truncated sample or not gzip: judge on what was inflated */
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return isHprofHead(Uint8Array.from(got));
+}
+
+/** Whether a file is an HPROF heap dump, plain or gzip-compressed. */
+export async function isHeapDumpFile(file: FileLike): Promise<boolean> {
+  const head = await file.slice(0, GZIP_SNIFF_BYTES).arrayBuffer();
+  const bytes = new Uint8Array(head);
+  if (isHprofHead(bytes)) return true;
+  return isGzip(bytes) && (await gzipHoldsHprof(head));
+}
+
+/** Split heap dumps (streamed by the heap worker) from text inputs, keeping order. */
+export async function splitHeapFiles<T extends FileLike>(files: T[]): Promise<{ heap: T[]; rest: T[] }> {
+  const heap: T[] = [];
+  const rest: T[] = [];
+  for (const f of files) {
+    if (!isIgnoredName(displayName(f)) && (await isHeapDumpFile(f))) heap.push(f);
+    else rest.push(f);
+  }
+  return { heap, rest };
 }
 
 /** A NUL byte in the first bytes means binary; text logs never contain one. */
@@ -135,6 +198,8 @@ function wrap(f: FileLike, path: string): FileLike {
     webkitRelativePath: path,
     slice: (start, end) => f.slice(start, end),
     text: () => f.text(),
+    stream: f.stream ? () => f.stream!() : undefined,
+    file: asFile(f) ?? undefined,
   };
 }
 

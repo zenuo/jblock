@@ -171,6 +171,58 @@ pub struct HeapSummary {
     pub threads: Vec<ThreadInfo>,
 }
 
+/// Sort column for [`query_histogram`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HistogramSort {
+    #[default]
+    Shallow,
+    Count,
+    Name,
+}
+
+/// One page of the class histogram, sorted and filtered (web table).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct HistogramQuery {
+    pub offset: usize,
+    pub limit: usize,
+    pub sort: HistogramSort,
+    pub descending: bool,
+    /// Case-insensitive substring of the class name.
+    pub filter: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct HistogramPage {
+    /// Rows matching the filter.
+    pub total: usize,
+    pub count: u64,
+    pub shallow_bytes: u64,
+    pub rows: Vec<HistogramRow>,
+}
+
+pub fn query_histogram(rows: &[HistogramRow], q: &HistogramQuery) -> HistogramPage {
+    let needle = q.filter.trim().to_lowercase();
+    let mut hits: Vec<&HistogramRow> =
+        rows.iter().filter(|r| needle.is_empty() || r.class_name.to_lowercase().contains(&needle)).collect();
+    hits.sort_by(|a, b| {
+        let ord = match q.sort {
+            HistogramSort::Shallow => a.shallow_bytes.cmp(&b.shallow_bytes),
+            HistogramSort::Count => a.count.cmp(&b.count),
+            HistogramSort::Name => a.class_name.cmp(&b.class_name),
+        };
+        let ord = if q.descending { ord.reverse() } else { ord };
+        ord.then_with(|| a.class_name.cmp(&b.class_name))
+    });
+    HistogramPage {
+        total: hits.len(),
+        count: hits.iter().map(|r| r.count).sum(),
+        shallow_bytes: hits.iter().map(|r| r.shallow_bytes).sum(),
+        rows: hits.into_iter().skip(q.offset).take(q.limit.max(1)).cloned().collect(),
+    }
+}
+
 #[derive(Default, Clone, Copy)]
 struct Shape {
     super_id: u64,

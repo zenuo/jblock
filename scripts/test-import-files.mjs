@@ -97,3 +97,25 @@ assert.deepEqual(zipped.items, [{ name: "gc.log.3", text: "[0.001s][info][gc] Us
 assert.deepEqual(zipped.gzipFailed, ["bad.gz"]);
 assert.deepEqual(zipped.skipped, [], "gzip is not treated as an unknown binary");
 console.log("import-files (gzip): all assertions passed");
+
+// feat-090: HPROF heap dumps (plain, HotSpot -gz multi-member, plain gzip) are
+// recognized before the binary skip; gzip GC logs and other binaries are not.
+import { readFileSync } from "node:fs";
+import { isHeapDumpFile, isHprofHead, splitHeapFiles } from "../web/src/importFiles.ts";
+const fixture = (n) => new Uint8Array(readFileSync(new URL(`../tests/fixtures/heap/${n}`, import.meta.url)));
+const plainHprof = enc.encode("JAVA PROFILE 1.0.2\0\0\0\0\x08");
+assert.equal(isHprofHead(plainHprof), true);
+assert.equal(isHprofHead(enc.encode("JAVA PROF")), false);
+const heapFiles = [
+  fakeFile("heap.hprof", plainHprof),
+  fakeFile("jcmd-gz.hprof.gz", fixture("jdk21-hotspot-gz.hprof.gz")),
+  fakeFile("gzip.hprof.gz", fixture("jdk21-live.hprof.gz")),
+];
+for (const f of heapFiles) assert.equal(await isHeapDumpFile(f), true, f.name);
+for (const f of [gzFile, corrupt, fakeFile("x.class", new Uint8Array([0xca, 0xfe, 0xba, 0xbe, 0]))]) {
+  assert.equal(await isHeapDumpFile(f), false, f.name);
+}
+const split = await splitHeapFiles([fakeFile("gc.log", "[0.001s][info][gc] Using G1\n"), ...heapFiles, gzFile]);
+assert.deepEqual(split.heap.map((f) => f.name), ["heap.hprof", "jcmd-gz.hprof.gz", "gzip.hprof.gz"]);
+assert.deepEqual(split.rest.map((f) => f.name), ["gc.log", "gc.log.3.gz"]);
+console.log("import-files (heap dumps): all assertions passed");

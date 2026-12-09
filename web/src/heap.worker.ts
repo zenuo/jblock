@@ -1,0 +1,84 @@
+/**
+ * Dedicated worker owning the heap analyzer wasm (feat-090).
+ *
+ * Separate from `analyze.worker.ts` so the thread-dump / GC wasm stays small
+ * and the heap module is only downloaded when a heap dump is opened. The dump
+ * is never loaded whole: Rust pulls 16 MiB slices synchronously through
+ * `FileReaderSync` (design doc D01 / U1). Cancelling terminates this worker,
+ * which also frees all wasm memory (it never shrinks otherwise).
+ */
+
+import init, { HeapSession } from "./wasm-heap/jblock_heap";
+import type { HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const workerScope = self as any;
+
+// Worker-only API; the app tsconfig uses the DOM lib, which does not declare it.
+declare const FileReaderSync: { new (): { readAsArrayBuffer(blob: Blob): ArrayBuffer } };
+
+let ready: Promise<unknown> | null = null;
+let session: HeapSession | null = null;
+
+/** Progress messages at most this often (design budget: ≤ 250 ms apart). */
+const PROGRESS_MS = 100;
+
+function reply(msg: HeapWorkerResponse): void {
+  workerScope.postMessage(msg);
+}
+
+/** The `HeapSource` contract of `crates/jblock-heap/src/wasm.rs`. */
+function sourceFor(id: number, file: File) {
+  const reader = new FileReaderSync();
+  let last = 0;
+  return {
+    size: file.size,
+    readInto(offset: number, dest: Uint8Array): void {
+      const buf = reader.readAsArrayBuffer(file.slice(offset, offset + dest.length));
+      if (buf.byteLength !== dest.length) {
+        throw new Error(`short read at ${offset}: ${buf.byteLength} of ${dest.length} bytes`);
+      }
+      dest.set(new Uint8Array(buf));
+    },
+    progress(done: number, total: number): void {
+      const now = performance.now();
+      if (now - last < PROGRESS_MS && done < total) return;
+      last = now;
+      reply({ id, type: "progress", done, total });
+    },
+  };
+}
+
+function requireSession(): HeapSession {
+  if (!session) throw new Error("no heap dump loaded");
+  return session;
+}
+
+workerScope.onmessage = (event: MessageEvent<HeapWorkerRequest>) => {
+  const msg = event.data;
+  void (async () => {
+    try {
+      ready ??= init();
+      await ready;
+      switch (msg.type) {
+        case "open": {
+          session?.free();
+          session = null;
+          session = HeapSession.open(sourceFor(msg.id, msg.file));
+          reply({ id: msg.id, type: "ok", result: session.summary() });
+          break;
+        }
+        case "histogram": {
+          reply({ id: msg.id, type: "ok", result: requireSession().histogram(msg.query) });
+          break;
+        }
+        default: {
+          const _exhaustive: never = msg;
+          throw new Error(`unknown heap worker request: ${JSON.stringify(_exhaustive)}`);
+        }
+      }
+    } catch (e) {
+      reply({ id: msg.id, type: "error", error: e instanceof Error ? e.message : String(e) });
+    }
+  })();
+};

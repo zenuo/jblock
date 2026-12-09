@@ -1186,14 +1186,14 @@
       "dependencies": [
         "feat-088"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Main wasm bundle unchanged; heap wasm lazily loaded",
         "Import of a .hprof shows the summary page; progress events ≤ 250 ms; cancel terminates the worker",
         "UI strings in all 8 locales; browser verification recorded",
         "Gzip-compressed dumps (HotSpot -gz multi-member and plain gzip) load through the Rust MemberReader in the worker (DecompressionStream cannot read multi-member gzip)"
       ],
-      "evidence": ""
+      "evidence": "Rust: wasm HeapSession.open(HeapSource) streams the dump through a synchronous JS source (readInto → FileReaderSync slices of 16 MiB; gzip via the same MemberReader as the CLI), summary() (histogram rows excluded) and histogram(query) (sort/filter/page in Rust, query_histogram tested); plain-object serialization (serialize_maps_as_objects — flatten otherwise yields JS Maps, caught in browser). Web: heap.worker.ts (lazy, own wasm chunk 238.5 kB; core wasm still 1,269.71 kB; main JS +37 kB / +10.7 kB gzip for the 8-locale catalog), heapAnalyzer.ts (progress, cancel = terminate, crash → 'heap.crashed'), importFiles splitHeapFiles/isHeapDumpFile (magic, gzip first-member sniff) before the binary skip, wrapped folder files keep the real File (also fixes gz logs from dropped folders), HeapResults.tsx (overview KPIs + facts + layout note, paged/sortable/filterable histogram, largest arrays, GC roots, threads with stacks, report nav), loading overlay with progress bar + cancel, view switch thread/gc/heap, home copy in 8 locales. Tests: scripts/test-import-files.mjs (plain, HotSpot -gz, gzip, non-heap), summary_histogram_query_sorts_filters_and_pages. Browser (Chrome 157, vite preview, /tmp/jblock-browser/check-090.mjs): JDK 21 fixture 47,653 objects, histogram 1–50 of 261, pager, filter, sort, arrays, roots, thread stack, nav; HotSpot -gz fixture; truncated dump warning; GC log + heap → view switch; zh labels; 2.6 GB / 49.4 M objects 1.79 s with progress and no long tasks; 0.7 GB HotSpot -gz (155 MB) 2.62 s; cancel at ≥15% then new analysis; no page errors. ./init.sh exit 0, e2e 96/96."
     },
     {
       "id": "feat-091",

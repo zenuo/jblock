@@ -1949,6 +1949,28 @@ FEATURE_CHECKS["feat-084"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-090"] = {
+  cargo: ["summary_histogram_query_sorts_filters_and_pages"],
+  static: [
+    nodeScriptCheck("scripts/test-import-files.mjs", "import-files tests incl. HPROF sniffing (plain, HotSpot -gz, gzip)"),
+    () => ({
+      ok:
+        containsAll("web/src/heap.worker.ts", ["FileReaderSync", "HeapSession.open", "readInto"]) &&
+        containsAll("web/src/heapAnalyzer.ts", ["terminate()", "HeapWorkerCrashed", "HeapCancelled"]) &&
+        containsAll("crates/jblock-heap/src/wasm.rs", ["pub struct HeapSession", "serialize_maps_as_objects(true)", "MemberReader"]),
+      detail: "lazy heap worker: synchronous FileReaderSync slices, Rust gzip, cancel = terminate, crash reported",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/App.tsx", ["splitHeapFiles(files)", 'data-testid="heap-cancel"', 'data-testid="heap-progress"', "t(\"heap.crashed\")"]) &&
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-histogram"', 'data-testid="heap-arrays"', 'data-testid="heap-roots"', 'data-testid="heap-threads"', "heapHistogram("]) &&
+        ["en", "zh", "pt", "es", "nl", "fr", "ja", "ko"].every((l) => contains("web/src/i18n/heapMessages.ts", `const heap${l[0].toUpperCase()}${l[1]}: HeapCatalog`) || l === "en") &&
+        contains("README.md", "HPROF 堆转储分析"),
+      detail: "heap detected before the binary skip, progress + cancel overlay, heap report page, 8 locales, README",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

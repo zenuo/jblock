@@ -12,9 +12,7 @@ pub(crate) mod writer;
 #[cfg(test)]
 mod tests;
 
-#[cfg(not(target_family = "wasm"))]
-pub use scanner::scan_read;
-pub use scanner::{ScanError, ScanOutcome, Scanner, Truncation};
+pub use scanner::{scan_read, scan_read_with_progress, ScanError, ScanOutcome, Scanner, Truncation};
 
 /// Top-level record tags.
 pub mod tag {

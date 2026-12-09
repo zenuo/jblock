@@ -18,7 +18,13 @@ export type ReportSectionId =
   | "gc-rates"
   | "gc-metaspace"
   | "gc-events"
-  | "gc-diagnostics";
+  | "gc-diagnostics"
+  // Heap dump report (feat-090+)
+  | "heap-overview"
+  | "heap-histogram"
+  | "heap-arrays"
+  | "heap-roots"
+  | "heap-threads";
 
 export interface ReportSection {
   id: ReportSectionId;
@@ -44,6 +50,11 @@ export const NAV_LABEL_KEYS: Record<ReportSectionId, MessageKey> = {
   "gc-metaspace": "gc.nav.metaspace",
   "gc-events": "gc.nav.events",
   "gc-diagnostics": "gc.nav.diagnostics",
+  "heap-overview": "heap.nav.overview",
+  "heap-histogram": "heap.nav.histogram",
+  "heap-arrays": "heap.nav.arrays",
+  "heap-roots": "heap.nav.roots",
+  "heap-threads": "heap.nav.threads",
 };
 
 export function sectionDomId(id: ReportSectionId): string {
@@ -93,4 +104,9 @@ export function storeNavCollapsed(collapsed: boolean): void {
   } catch {
     /* ignore quota / private mode */
   }
+}
+
+/** Sections of the heap dump report, in page order. */
+export function heapReportSections(): ReportSection[] {
+  return [{ id: "heap-overview" }, { id: "heap-histogram" }, { id: "heap-arrays" }, { id: "heap-roots" }, { id: "heap-threads" }];
 }

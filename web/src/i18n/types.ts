@@ -1,4 +1,5 @@
 import type { GcMessageKey } from "./gcMessages";
+import type { HeapMessageKey } from "./heapMessages";
 
 export type Locale = "en" | "zh" | "pt" | "es" | "nl" | "fr" | "ja" | "ko";
 
@@ -270,7 +271,7 @@ export type CoreMessageKey =
 export type Messages = Record<CoreMessageKey, string>;
 
 /** Every translatable key: thread-dump catalogs plus GC strings (`gcMessages.ts`). */
-export type MessageKey = CoreMessageKey | GcMessageKey;
+export type MessageKey = CoreMessageKey | GcMessageKey | HeapMessageKey;
 
 export type TranslateFn = (
   key: MessageKey,

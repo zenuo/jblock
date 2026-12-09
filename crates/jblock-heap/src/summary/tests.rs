@@ -160,3 +160,25 @@ fn summary_of_truncated_dump_is_partial() {
     let full = summarize(&data);
     assert!(s.totals.objects > 0 && s.totals.objects < full.totals.objects);
 }
+
+#[test]
+fn summary_histogram_query_sorts_filters_and_pages() {
+    let s = summarize(&fixture("jdk21-live.hprof.gz"));
+    let q = |sort, descending, filter: &str, offset, limit| {
+        query_histogram(&s.histogram, &HistogramQuery { offset, limit, sort, descending, filter: filter.into() })
+    };
+    let top = q(HistogramSort::Shallow, true, "", 0, 3);
+    assert_eq!(top.total, s.histogram.len());
+    assert_eq!(top.rows, s.histogram[..3].to_vec());
+    assert_eq!(top.shallow_bytes, s.totals.shallow_bytes);
+    let by_count = q(HistogramSort::Count, true, "", 0, 1);
+    assert_eq!(by_count.rows[0].class_name, "byte[]");
+    let workload = q(HistogramSort::Name, false, "heapworkload$", 0, 50);
+    let names: Vec<_> = workload.rows.iter().map(|r| r.class_name.as_str()).collect();
+    assert!(names.windows(2).all(|w| w[0] <= w[1]), "{names:?}");
+    assert!(names.contains(&"HeapWorkload$Node") && workload.total == names.len());
+    assert_eq!(workload.count, workload.rows.iter().map(|r| r.count).sum::<u64>());
+    let page2 = q(HistogramSort::Shallow, true, "", 3, 3);
+    assert_eq!(page2.rows, s.histogram[3..6].to_vec());
+    assert!(q(HistogramSort::Shallow, true, "no-such-class", 0, 10).rows.is_empty());
+}

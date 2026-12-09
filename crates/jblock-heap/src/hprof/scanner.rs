@@ -620,11 +620,16 @@ impl Scanner {
 }
 
 /// Scan a `std::io::Read` stream in `chunk`-byte reads (host CLI, gzip streams).
-#[cfg(not(target_family = "wasm"))]
-pub fn scan_read<R: std::io::Read, V: Visitor + ?Sized>(
+pub fn scan_read<R: std::io::Read, V: Visitor + ?Sized>(reader: R, chunk: usize, v: &mut V) -> std::io::Result<ScanOutcome> {
+    scan_read_with_progress(reader, chunk, v, |_| {})
+}
+
+/// [`scan_read`] that calls `progress(bytes_scanned)` after every chunk.
+pub fn scan_read_with_progress<R: std::io::Read, V: Visitor + ?Sized, F: FnMut(u64)>(
     mut reader: R,
     chunk: usize,
     v: &mut V,
+    mut progress: F,
 ) -> std::io::Result<ScanOutcome> {
     let mut scanner = Scanner::new();
     let mut buf = vec![0u8; chunk.max(4096)];
@@ -638,6 +643,7 @@ pub fn scan_read<R: std::io::Read, V: Visitor + ?Sized>(
         if scanner.feed(&buf[..n], v).is_err() {
             break;
         }
+        progress(scanner.position());
     }
     Ok(scanner.finish(v))
 }

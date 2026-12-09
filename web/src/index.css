@@ -2879,3 +2879,148 @@ th {
   height: auto;
   display: block;
 }
+
+/* ---------- Heap dump report (feat-090) ---------- */
+
+.heap-results .results {
+  min-width: 0;
+}
+
+.heap-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heap-warning {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(255, 149, 0, 0.1);
+  color: #8a4b00;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.heap-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.heap-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.gc-field input.heap-filter {
+  width: 16rem;
+  max-width: 60vw;
+}
+
+.heap-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.heap-table th.num .gc-sort {
+  text-align: right;
+}
+
+.heap-class {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.heap-kind {
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.heap-roots-table {
+  max-width: 28rem;
+}
+
+.heap-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.heap-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.heap-thread {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.45rem 0.75rem;
+  background: #fff;
+}
+
+.heap-thread summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.heap-thread-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.heap-thread-top {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.heap-frames {
+  margin: 0.5rem 0 0.15rem;
+  padding-left: 1.5rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* Determinate progress for long heap scans; the card gets a cancel button. */
+.loading-card.has-progress {
+  flex-direction: column;
+  align-items: stretch;
+  min-width: min(26rem, 86vw);
+}
+
+.loading-card-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.loading-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.loading-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.12s linear;
+}
+
+.loading-card .btn {
+  align-self: flex-end;
+}

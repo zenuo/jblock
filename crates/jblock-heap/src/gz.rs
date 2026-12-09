@@ -59,6 +59,14 @@ pub fn parse_gzip_header(b: &[u8]) -> Option<GzHeaderInfo> {
     Some(GzHeaderInfo { comment, hotspot_block_size })
 }
 
+/// How a gzip-compressed dump was stored (shown in the CLI and the web page).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct GzInfo {
+    pub compressed_bytes: u64,
+    pub members: u64,
+    pub hotspot_block_size: Option<u32>,
+}
+
 /// Start of one gzip member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Member {

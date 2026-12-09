@@ -14,12 +14,19 @@ import { exportHtml } from "./export";
 import GcResults from "./GcResults";
 import type { GcReport, GroupingMode } from "./gcTypes";
 import GitHubLink from "./GitHubLink";
+import { cancelHeap, HeapCancelled, HeapWorkerCrashed, openHeapDump } from "./heapAnalyzer";
+import { formatBytes } from "./heapFormat";
+import HeapResults from "./HeapResults";
+import type { HeapSummary } from "./heapTypes";
 import HelpModal, { HelpButton } from "./HelpModal";
 import { useI18n } from "./i18n";
 import {
   appendItems,
+  asFile,
+  displayName,
   filesFromEntries,
   readImportBatch,
+  splitHeapFiles,
   type EntryLike,
   type FileLike,
   type ImportItem,
@@ -31,8 +38,8 @@ import { SAMPLE_DUMP } from "./sampleDump";
 import { sha256Hex } from "./sha256";
 import type { Analysis, MultiDumpAnalysis, PatternHit } from "./types";
 
-type BusyPhase = "wasm" | "analyzing";
-type View = "thread" | "gc";
+type BusyPhase = "wasm" | "analyzing" | "heap";
+type View = "thread" | "gc" | "heap";
 
 /** Folder picker attribute that React does not type. */
 const FOLDER_INPUT_PROPS = { webkitdirectory: "", directory: "" } as Record<string, string>;
@@ -63,6 +70,12 @@ export default function App() {
   const [skippedNames, setSkippedNames] = useState<string[]>([]);
   const [view, setView] = useState<View>("thread");
 
+  // feat-090: one heap dump at a time, analyzed in its own worker.
+  const [heapSummary, setHeapSummary] = useState<HeapSummary | null>(null);
+  const [heapName, setHeapName] = useState("");
+  const [heapProgress, setHeapProgress] = useState<{ done: number; total: number } | null>(null);
+  const [heapNotOpened, setHeapNotOpened] = useState<string[]>([]);
+
   const [helpOpen, setHelpOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const pasteOpenRef = useRef(false);
@@ -75,8 +88,18 @@ export default function App() {
     return mergeCrossPatterns(series.dumps[idx], series.cross_patterns);
   }, [series, selectedDump]);
 
-  const hasResults = analysis !== null || gcReport !== null;
-  const showGc = gcReport !== null && (view === "gc" || analysis === null);
+  const hasResults = analysis !== null || gcReport !== null || heapSummary !== null;
+  const views = useMemo(() => {
+    const v: View[] = [];
+    if (analysis) v.push("thread");
+    if (gcReport) v.push("gc");
+    if (heapSummary) v.push("heap");
+    return v;
+  }, [analysis, gcReport, heapSummary]);
+  const currentView: View | null = views.includes(view) ? view : (views[0] ?? null);
+  const showGc = currentView === "gc";
+  const showHeap = currentView === "heap";
+  const showThread = currentView === "thread";
 
   const sourceName = useMemo(() => {
     if (dumpNames.length === 0) return "";
@@ -116,8 +139,15 @@ export default function App() {
   const openHelp = useCallback(() => setHelpOpen(true), []);
   const closePaste = useCallback(() => setPasteOpen(false), []);
 
+  const clearHeap = useCallback(() => {
+    setHeapSummary(null);
+    setHeapName("");
+    setHeapNotOpened([]);
+  }, []);
+
   const runImport = useCallback(
-    async (batch: ImportItem[], skipped: string[] = []) => {
+    async (batch: ImportItem[], skipped: string[] = [], opts: { keepHeap?: boolean } = {}) => {
+      if (!opts.keepHeap) clearHeap();
       if (batch.length === 0) {
         if (skipped.length > 0) setSkippedNames(skipped);
         return;
@@ -163,7 +193,46 @@ export default function App() {
         setBusyPhase(null);
       }
     },
-    [wasmReady],
+    [wasmReady, clearHeap],
+  );
+
+  const clearTextResults = useCallback(() => {
+    setItems([]);
+    setSeries(null);
+    setDumpNames([]);
+    setDumpDigests([]);
+    setGcReport(null);
+    setGcNames([]);
+    setUnknownNames([]);
+    setSkippedNames([]);
+  }, []);
+
+  /** Stream one heap dump through the heap worker (feat-090). */
+  const runHeap = useCallback(
+    async (file: FileLike, notOpened: string[]) => {
+      const real = asFile(file);
+      if (!real) return;
+      setError(null);
+      // Opening replaces the worker's session, so the old summary goes too.
+      clearHeap();
+      setHeapProgress({ done: 0, total: real.size });
+      setBusyPhase("heap");
+      try {
+        const summary = await openHeapDump(real, (done, total) => setHeapProgress({ done, total }));
+        setHeapSummary(summary);
+        setHeapName(displayName(file));
+        setHeapNotOpened(notOpened);
+        setView("heap");
+      } catch (e) {
+        if (e instanceof HeapCancelled) return;
+        if (e instanceof HeapWorkerCrashed) setError(t("heap.crashed"));
+        else setError(t("heap.failed", { error: e instanceof Error ? e.message : String(e) }));
+      } finally {
+        setHeapProgress(null);
+        setBusyPhase(null);
+      }
+    },
+    [clearHeap, t],
   );
 
   const onRegroup = useCallback(async (mode: GroupingMode) => {
@@ -188,12 +257,22 @@ export default function App() {
         requestAnimationFrame(() => resolve());
       });
       try {
-        const batch = await readImportBatch(files);
-        const next = opts.append ? appendItems(items, batch.items) : batch.items;
-        await runImport(next, batch.skipped);
-        // After runImport, which clears errors when it starts.
-        if (batch.gzipFailed.length > 0) {
-          setError(t("app.gzipUnsupported", { names: batch.gzipFailed.join(", ") }));
+        // Heap dumps are binary and huge: detect them first and stream them in
+        // the heap worker; never read them as text (feat-090).
+        const { heap, rest } = await splitHeapFiles(files);
+        if (rest.length > 0) {
+          const batch = await readImportBatch(rest);
+          const next = opts.append ? appendItems(items, batch.items) : batch.items;
+          await runImport(next, batch.skipped, { keepHeap: opts.append || heap.length > 0 });
+          // After runImport, which clears errors when it starts.
+          if (batch.gzipFailed.length > 0) {
+            setError(t("app.gzipUnsupported", { names: batch.gzipFailed.join(", ") }));
+          }
+        } else if (!opts.append) {
+          clearTextResults();
+        }
+        if (heap.length > 0) {
+          await runHeap(heap[0], heap.slice(1).map(displayName));
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -201,7 +280,7 @@ export default function App() {
         setBusyPhase(null);
       }
     },
-    [items, runImport, wasmReady, t],
+    [items, runImport, runHeap, clearTextResults, wasmReady, t],
   );
 
   const analyzeClipboardText = useCallback(
@@ -311,7 +390,7 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".txt,.log,.tdump,.dump,text/plain"
+        accept=".txt,.log,.tdump,.dump,.hprof,.gz,text/plain"
         hidden
         disabled={busy}
         onChange={(e) => {
@@ -419,11 +498,37 @@ export default function App() {
           aria-live="polite"
           data-testid="loading-overlay"
         >
-          <div className="loading-card">
-            <div className="spinner" aria-hidden="true" />
-            <p>
-              {busyPhase === "wasm" ? t("app.loadingWasm") : t("app.analyzing")}
-            </p>
+          <div className={`loading-card${busyPhase === "heap" ? " has-progress" : ""}`}>
+            <div className="loading-card-row">
+              <div className="spinner" aria-hidden="true" />
+              <p data-testid="loading-text">
+                {busyPhase === "heap" && heapProgress
+                  ? t("heap.progress", {
+                      done: formatBytes(heapProgress.done),
+                      total: formatBytes(heapProgress.total),
+                    })
+                  : busyPhase === "wasm"
+                    ? t("app.loadingWasm")
+                    : t("app.analyzing")}
+              </p>
+            </div>
+            {busyPhase === "heap" && heapProgress && (
+              <>
+                <div
+                  className="loading-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round((100 * heapProgress.done) / Math.max(heapProgress.total, 1))}
+                  data-testid="heap-progress"
+                >
+                  <span style={{ width: `${(100 * heapProgress.done) / Math.max(heapProgress.total, 1)}%` }} />
+                </div>
+                <button type="button" className="btn" data-testid="heap-cancel" onClick={() => cancelHeap()}>
+                  {t("heap.cancel")}
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -490,7 +595,7 @@ export default function App() {
           {addFilesControl}
           {chooseFolderControl}
           {pasteClipboardControl}
-          {!showGc && analysis && (
+          {showThread && analysis && (
             <button
               type="button"
               className="btn"
@@ -502,7 +607,7 @@ export default function App() {
               {t("app.exportHtml")}
             </button>
           )}
-          {!showGc && selectedDumpName && (
+          {showThread && selectedDumpName && (
             <span
               className="dump-filename"
               data-testid="dump-filename"
@@ -518,38 +623,40 @@ export default function App() {
         </section>
       )}
 
-      {analysis && gcReport && (
+      {views.length > 1 && (
         <div
           className="segmented view-switch"
           role="radiogroup"
           aria-label={t("app.viewSwitch")}
           data-testid="view-switch"
         >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!showGc}
-            className={`segmented-option${!showGc ? " active" : ""}`}
-            data-testid="view-thread"
-            onClick={() => setView("thread")}
-          >
-            {t("app.viewThreads", { count: series?.dumps.length ?? 0 })}
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={showGc}
-            className={`segmented-option${showGc ? " active" : ""}`}
-            data-testid="view-gc"
-            onClick={() => setView("gc")}
-          >
-            {t("app.viewGc", { count: gcNames.length })}
-          </button>
+          {views.map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={currentView === v}
+              className={`segmented-option${currentView === v ? " active" : ""}`}
+              data-testid={`view-${v}`}
+              onClick={() => setView(v)}
+            >
+              {v === "thread"
+                ? t("app.viewThreads", { count: series?.dumps.length ?? 0 })
+                : v === "gc"
+                  ? t("app.viewGc", { count: gcNames.length })
+                  : t("app.viewHeap")}
+            </button>
+          ))}
         </div>
       )}
 
-      {(unknownNames.length > 0 || skippedNames.length > 0) && (
+      {(unknownNames.length > 0 || skippedNames.length > 0 || heapNotOpened.length > 0) && (
         <div className="import-warnings" data-testid="import-warnings">
+          {heapNotOpened.length > 0 && (
+            <p className="import-warning" data-testid="import-heap-not-opened">
+              {t("app.heapOnlyOne", { names: heapNotOpened.join(", ") })}
+            </p>
+          )}
           {unknownNames.length > 0 && (
             <p className="import-warning" data-testid="import-unrecognized">
               {t("app.unrecognized", {
@@ -569,7 +676,7 @@ export default function App() {
         </div>
       )}
 
-      {!showGc && series && series.dumps.length > 1 && (
+      {showThread && series && series.dumps.length > 1 && (
         <section
           className="dump-series"
           data-testid="dump-series"
@@ -611,7 +718,9 @@ export default function App() {
         />
       )}
 
-      {!showGc && analysis && (
+      {showHeap && heapSummary && <HeapResults key={heapName} summary={heapSummary} name={heapName} />}
+
+      {showThread && analysis && (
         <Results
           key={`${selectedDumpName}:${selectedDigest || selectedDump}`}
           analysis={analysis}

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use std::io::BufReader;
 
-use jblock_heap::gz::{is_gzip, parse_gzip_header, MemberReader};
+use jblock_heap::gz::{is_gzip, parse_gzip_header, GzInfo, MemberReader};
 use jblock_heap::hprof::scan_read;
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
@@ -33,13 +33,6 @@ pub fn is_hprof_file(path: &Path) -> io::Result<bool> {
     Ok(head == MAGIC)
 }
 
-/// How a gzip-compressed dump was stored.
-pub struct GzInfo {
-    pub compressed_bytes: u64,
-    pub members: usize,
-    pub hotspot_block_size: Option<u32>,
-}
-
 pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Option<GzInfo>)> {
     let mut builder = SummaryBuilder::new(SummaryOptions::default());
     let head = read_head(File::open(path)?, 4096)?;
@@ -53,7 +46,7 @@ pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Option<GzInfo>)> 
     let outcome = scan_read(&mut reader, CHUNK, &mut builder)?;
     let info = GzInfo {
         compressed_bytes,
-        members: reader.members().len(),
+        members: reader.members().len() as u64,
         hotspot_block_size: parse_gzip_header(&head).and_then(|h| h.hotspot_block_size),
     };
     Ok((builder.finish(&outcome), Some(info)))
@@ -198,7 +191,7 @@ pub fn render_heap_text(s: &HeapSummary, gz: Option<&GzInfo>, label: &str, opts:
             Some(b) => format!("HotSpot -gz blocks of {}", fmt_bytes(b as u64)),
             None => "gzip".to_string(),
         };
-        o += &format!("compressed: {} · {layout} · {} member(s)\n", fmt_bytes(g.compressed_bytes), group(g.members as u64));
+        o += &format!("compressed: {} · {layout} · {} member(s)\n", fmt_bytes(g.compressed_bytes), group(g.members));
     }
     if let Some(e) = &s.error {
         o += &format!("{} stopped early: {e}\n", style.sev_mark("warning"));
