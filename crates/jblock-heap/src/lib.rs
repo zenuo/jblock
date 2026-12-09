@@ -10,6 +10,8 @@
 
 pub mod gz;
 pub mod hprof;
+pub mod dominator;
+pub mod estimate;
 pub mod idmap;
 pub mod index;
 pub mod source;

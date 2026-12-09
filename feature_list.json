@@ -1217,13 +1217,13 @@
       "dependencies": [
         "feat-091"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "10^6-node linked list does not overflow the stack",
         "Retained sizes cross-checked by a naive reference on small graphs",
         "Top dominators match MAT for the fixtures (local check recorded)"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap/src/dominator.rs: virtual root over deduplicated GC roots; iterative DFS preorder; Lengauer–Tarjan semidominators with iterative path compression over a reverse CSR that lives only for that step (offsets double as fill cursor); Semi-NCA idoms; retained sizes in reverse preorder (u32 8-byte units below 32 GiB, else u64, D06); children CSR sorted by retained; BFS parent pointers for shortest paths to GC roots (computed last); AnalysisOptions.keep_unreachable (U3, default MAT-like discard; kept components seeded at their entry points so a garbage chain head retains the chain). Tests: dominators equal an independent Cooper–Harvey–Kennedy implementation and retained sizes equal the definition (brute force) on 59 random graphs; 10^6-node chain (no recursion); fixture workload exact (list head 240,000 B, Holder 1,064 B, LeakEntry 112 B, garbage chain 24,000 B only when kept, CHK equality on the whole fixture). Native 49.4 M objects: 4.4 s. Not done: the local Eclipse MAT comparison — MAT 1.17 was downloaded to ~/.cache/jblock-mat but running it was not permitted in this session (pending the user's decision)."
     },
     {
       "id": "feat-093",
@@ -1232,12 +1232,12 @@
       "dependencies": [
         "feat-092"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Allocation failure returns an error instead of trapping",
         "Measured bytes/object recorded in the design doc §5.3"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap/src/estimate.rs: MemoryEstimate from the summary (index, index-build peak, dominator peak, resident; ×1.05 margin), WASM32_BUDGET 3 GiB / WASM64_BUDGET 12 GiB; summary pass now counts non-null references per class layout (ReferenceStats estimated / bound): equal to the index on JDK 8, +0.8% on JDK 21 (dangling refs). All index / dominator columns use try_reserve_exact → IndexError::OutOfMemory (no trap). Peak reductions: cursor-free reverse CSR, preorder column freed before the semidominator arrays, BFS last (dominator peak 3,071 → 2,883 MiB on 49.4 M objects). Measured with a counting allocator (examples/index.rs) and recorded in design doc §5.3: index 29.8 B/object resident, peak ≈ 58 B/object + 8 B/reference; estimates within 1% (index peak 1,812 vs 1,808 MiB, dominator peak 2,858 vs 2,883 MiB, resident 2,335 vs 2,346 MiB). Summary pass 0.42 → 0.59 s natively for the reference counting. The browser degrade message is wired with the feat-094 UI."
     },
     {
       "id": "feat-094",

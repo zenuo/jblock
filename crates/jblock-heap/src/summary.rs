@@ -163,6 +163,7 @@ pub struct HeapSummary {
     pub error: Option<String>,
     pub unknown_records: u64,
     pub size_model: SizeModel,
+    pub references: ReferenceStats,
     pub totals: Totals,
     /// Sorted by shallow size, descending.
     pub histogram: Vec<HistogramRow>,
@@ -223,13 +224,36 @@ pub fn query_histogram(rows: &[HistogramRow], q: &HistogramQuery) -> HistogramPa
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 struct Shape {
     super_id: u64,
     refs: u32,
     prim_bytes: u32,
     static_refs: u32,
     static_prim_bytes: u32,
+    /// Declared instance field types, in dump order (reference offsets).
+    fields: Vec<BasicType>,
+}
+
+/// Per-class instance statistics.
+#[derive(Default)]
+struct InstStats {
+    count: u64,
+    /// Non-null reference fields over all instances (feat-093 estimate).
+    non_null_refs: u64,
+    /// Byte offsets of reference fields in the dump encoding, resolved at the
+    /// first instance (`None` if the class layout was not known yet).
+    ref_offsets: Option<Box<[u32]>>,
+}
+
+/// Reference counts for the memory estimate of the object index (feat-093).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ReferenceStats {
+    /// Edges the index will hold: non-null references plus one class edge
+    /// per instance / object array (dangling references are not detected).
+    pub estimated: u64,
+    /// Slots the index presizes before compaction (every reference field).
+    pub bound: u64,
 }
 
 /// Array totals: count + exact aligned shallow sums under both size models.
@@ -254,7 +278,11 @@ pub struct SummaryBuilder {
     models: [SizeModel; 2],
     pub symbols: Symbols,
     shapes: FastMap<Shape>,
-    instances: FastMap<u64>,
+    instances: FastMap<InstStats>,
+    /// Object array elements: (total, non-null).
+    array_elements: (u64, u64),
+    /// Class object references: (bound, non-null).
+    class_refs: (u64, u64),
     obj_arrays: FastMap<ArrayTotals>,
     prim_arrays: [ArrayTotals; 12],
     /// Largest arrays, kept separately per kind: within a kind the ranking does
@@ -277,6 +305,8 @@ impl SummaryBuilder {
             symbols: Symbols::default(),
             shapes: FastMap::default(),
             instances: FastMap::default(),
+            array_elements: (0, 0),
+            class_refs: (0, 0),
             obj_arrays: FastMap::default(),
             prim_arrays: [ArrayTotals::default(); 12],
             top_obj: BinaryHeap::new(),
@@ -305,6 +335,41 @@ impl SummaryBuilder {
             heap.pop();
             heap.push(Reverse(item));
         }
+    }
+
+    /// Dump-encoding offsets of `class_id`'s reference fields (class first,
+    /// then supers), or `None` if part of the hierarchy is still unknown.
+    fn ref_offsets(&self, class_id: u64, id_size: u32) -> Option<Box<[u32]>> {
+        let mut offs = Vec::new();
+        let (mut at, mut c) = (0u32, class_id);
+        for _ in 0..1024 {
+            let s = self.shapes.get(&c)?;
+            for &ty in &s.fields {
+                if ty == BasicType::Object {
+                    offs.push(at);
+                }
+                at += ty.size(id_size);
+            }
+            if s.super_id == 0 {
+                return Some(offs.into_boxed_slice());
+            }
+            c = s.super_id;
+        }
+        None
+    }
+
+    /// Reference fields of one instance of `class_id` (whole hierarchy).
+    fn ref_count(&self, class_id: u64) -> u64 {
+        let (mut n, mut c) = (0u64, class_id);
+        for _ in 0..1024 {
+            let Some(s) = self.shapes.get(&c) else { break };
+            n += s.refs as u64;
+            if s.super_id == 0 {
+                break;
+            }
+            c = s.super_id;
+        }
+        n
     }
 
     /// Field bytes of one instance of `class_id` (whole hierarchy) under `m`.
@@ -338,7 +403,20 @@ impl SummaryBuilder {
         let mut totals = Totals::default();
         let class_class = self.symbols.class_id_by_raw_name("java/lang/Class").unwrap_or(0);
 
-        for (&class_id, &count) in &self.instances {
+        // Reference statistics for the index memory estimate.
+        let mut references = ReferenceStats::default();
+        for (&class_id, st) in &self.instances {
+            let fields = self.ref_count(class_id);
+            references.bound += st.count * (fields + 1);
+            references.estimated += st.count
+                + if st.ref_offsets.is_some() { st.non_null_refs } else { st.count * fields };
+        }
+        let object_arrays: u64 = self.obj_arrays.values().map(|t| t.count).sum();
+        references.bound += self.array_elements.0 + object_arrays + self.class_refs.0;
+        references.estimated += self.array_elements.1 + object_arrays + self.class_refs.1;
+
+        for (&class_id, st) in &self.instances {
+            let count = st.count;
             if class_id == class_class {
                 // Primitive mirrors (int.class, …) are dumped as plain instances;
                 // they are counted in the java.lang.Class row below.
@@ -381,7 +459,7 @@ impl SummaryBuilder {
                 shallow_bytes: t.shallow[pick],
             });
         }
-        let primitive_mirrors = self.instances.get(&class_class).copied().unwrap_or(0);
+        let primitive_mirrors = self.instances.get(&class_class).map_or(0, |st| st.count);
         let classes = self.shapes.len() as u64 + primitive_mirrors;
         if classes > 0 {
             let mirror = m.instance(self.field_bytes(class_class, &m, &mut memo));
@@ -448,6 +526,7 @@ impl SummaryBuilder {
             error: outcome.error.as_ref().map(|e| e.to_string()),
             unknown_records: outcome.unknown_records,
             size_model: m,
+            references,
             totals,
             histogram,
             largest_arrays,
@@ -491,24 +570,52 @@ impl Visitor for SummaryBuilder {
     fn class_dump(&mut self, c: &ClassDump<'_>) {
         let mut shape = Shape { super_id: c.super_id, ..Shape::default() };
         for f in c.fields() {
+            shape.fields.push(f.ty);
             match f.ty {
                 BasicType::Object => shape.refs += 1,
                 ty => shape.prim_bytes += ty.size(8),
             }
         }
+        let fixed = [c.super_id, c.loader_id, c.signers_id, c.protection_domain_id];
+        let mut non_null = fixed.iter().filter(|&&id| id != 0).count() as u64;
         for s in c.statics() {
             match s.ty {
-                BasicType::Object => shape.static_refs += 1,
+                BasicType::Object => {
+                    shape.static_refs += 1;
+                    non_null += u64::from(s.value != 0);
+                }
                 ty => shape.static_prim_bytes += ty.size(8),
             }
         }
+        self.class_refs.0 += 4 + shape.static_refs as u64;
+        self.class_refs.1 += non_null;
         self.shapes.insert(c.class_id, shape);
     }
 
     #[inline]
     fn instance(&mut self, i: &Instance<'_>) {
         self.see(i.id);
-        *self.instances.entry(i.class_id).or_default() += 1;
+        let id_size = self.header.map_or(8, |h| h.id_size);
+        if !self.instances.contains_key(&i.class_id) {
+            let offsets = self.ref_offsets(i.class_id, id_size);
+            self.instances.insert(i.class_id, InstStats { ref_offsets: offsets, ..InstStats::default() });
+        }
+        let st = self.instances.get_mut(&i.class_id).expect("inserted above");
+        st.count += 1;
+        if let Some(offs) = &st.ref_offsets {
+            let w = id_size as usize;
+            for &o in offs.iter() {
+                let o = o as usize;
+                if let Some(bytes) = i.fields.get(o..o + w) {
+                    st.non_null_refs += u64::from(bytes.iter().any(|&b| b != 0));
+                }
+            }
+        }
+    }
+
+    fn obj_array_elements(&mut self, e: IdSlice<'_>) {
+        self.array_elements.0 += e.len() as u64;
+        self.array_elements.1 += e.iter().filter(|&id| id != 0).count() as u64;
     }
 
     fn obj_array_start(&mut self, a: &ObjArray) {

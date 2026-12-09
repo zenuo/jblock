@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T14:48:46.048Z",
+  "generated_at": "2026-12-09T14:59:22.828Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 228,
+    "cargo_passed": 234,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3084,26 +3084,56 @@
     {
       "id": "feat-092",
       "name": "Dominator tree, retained sizes, GC root paths, AnalysisOptions (M2)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:dominators_match_reference_on_random_graphs",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "passed as dominator::tests::dominators_match_reference_on_random_graphs"
+        },
+        {
+          "name": "cargo:dominators_deep_chain_does_not_recurse",
+          "ok": true,
+          "detail": "passed as dominator::tests::dominators_deep_chain_does_not_recurse"
+        },
+        {
+          "name": "cargo:dominators_fixture_workload_retained_sizes",
+          "ok": true,
+          "detail": "passed as dominator::tests::dominators_fixture_workload_retained_sizes"
+        },
+        {
+          "name": "cargo:dominators_unreachable_discarded_or_kept",
+          "ok": true,
+          "detail": "passed as dominator::tests::dominators_unreachable_discarded_or_kept"
+        },
+        {
+          "name": "static:iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)",
+          "ok": true,
+          "detail": "iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)"
         }
       ]
     },
     {
       "id": "feat-093",
       "name": "Peak-memory estimate + graceful degrade (M2, D21)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:estimate_reference_counts_are_exact_on_fixtures",
           "ok": true,
-          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+          "detail": "passed as estimate::tests::estimate_reference_counts_are_exact_on_fixtures"
+        },
+        {
+          "name": "cargo:estimate_tracks_index_and_result_sizes",
+          "ok": true,
+          "detail": "passed as estimate::tests::estimate_tracks_index_and_result_sizes"
+        },
+        {
+          "name": "static:estimate from the summary pass, budgets, measured capacity model in the design doc",
+          "ok": true,
+          "detail": "estimate from the summary pass, budgets, measured capacity model in the design doc"
         }
       ]
     },

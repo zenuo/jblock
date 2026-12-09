@@ -1992,6 +1992,36 @@ FEATURE_CHECKS["feat-091"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-092"] = {
+  cargo: [
+    "dominators_match_reference_on_random_graphs",
+    "dominators_deep_chain_does_not_recurse",
+    "dominators_fixture_workload_retained_sizes",
+    "dominators_unreachable_discarded_or_kept",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/dominator.rs", ["pub keep_unreachable: bool", "pub fn path_to_root", "Semi-NCA", "iterative path compression"]) &&
+        !/fn \w+\([^)]*\)[^{]*\{[^}]*\b(dfs|compress)\(/.test(readText("crates/jblock-heap/src/dominator.rs")),
+      detail: "iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)",
+    }),
+  ],
+};
+
+FEATURE_CHECKS["feat-093"] = {
+  cargo: ["estimate_reference_counts_are_exact_on_fixtures", "estimate_tracks_index_and_result_sizes"],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/estimate.rs", ["WASM32_BUDGET", "WASM64_BUDGET", "pub fn estimate"]) &&
+        contains("crates/jblock-heap/src/summary.rs", "pub struct ReferenceStats") &&
+        contains("docs/design/hprof-large-file-performance.md", "### 5.3 容量模型（M2 实测"),
+      detail: "estimate from the summary pass, budgets, measured capacity model in the design doc",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,
