@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T14:42:15.738Z",
+  "generated_at": "2026-12-09T14:48:46.048Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 221,
+    "cargo_passed": 228,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3036,13 +3036,48 @@
     {
       "id": "feat-091",
       "name": "Heap object index: IdMap, columnar HeapIndex, CSR (M2)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:idmap_compact_and_full_variants",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "passed as idmap::tests::idmap_compact_and_full_variants"
+        },
+        {
+          "name": "cargo:idmap_skewed_distribution",
+          "ok": true,
+          "detail": "passed as idmap::tests::idmap_skewed_distribution"
+        },
+        {
+          "name": "cargo:index_synthetic_graph_is_exact",
+          "ok": true,
+          "detail": "passed as index::tests::index_synthetic_graph_is_exact"
+        },
+        {
+          "name": "cargo:index_matches_reference_counts",
+          "ok": true,
+          "detail": "passed as index::tests::index_matches_reference_counts"
+        },
+        {
+          "name": "cargo:index_presized_and_grown_columns_agree",
+          "ok": true,
+          "detail": "passed as index::tests::index_presized_and_grown_columns_agree"
+        },
+        {
+          "name": "cargo:index_shallow_sizes_match_summary",
+          "ok": true,
+          "detail": "passed as index::tests::index_shallow_sizes_match_summary"
+        },
+        {
+          "name": "cargo:index_rejects_duplicate_ids_and_survives_truncation",
+          "ok": true,
+          "detail": "passed as index::tests::index_rejects_duplicate_ids_and_survives_truncation"
+        },
+        {
+          "name": "static:explicit-width columns with fallible allocation; edge counts from the independent Python reference",
+          "ok": true,
+          "detail": "explicit-width columns with fallible allocation; edge counts from the independent Python reference"
         }
       ]
     },

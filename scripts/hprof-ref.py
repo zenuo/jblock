@@ -38,6 +38,11 @@ def main(path):
     def rid(p):
         return int.from_bytes(data[p:p + id_size], "big")
 
+    objects = set()
+    layouts = {}  # class id -> (super id, [field types])
+    instances = []  # (class id, field bytes start, length)
+    obj_arrays = []  # (array class id, elements start, count)
+    class_refs = []  # [ids referenced by a class object]
     top = Counter()
     sub = Counter()
     roots = Counter()
@@ -75,7 +80,11 @@ def main(path):
                     sub["root"] += 1
                 elif st == 0x20:
                     sub["class_dump"] += 1
-                    see(rid(p))
+                    cid = rid(p)
+                    see(cid)
+                    objects.add(cid)
+                    refs = [rid(p + id_size + 4 + k * id_size) for k in range(4)]  # super, loader, signers, pd
+                    sup = refs[0]
                     p += 7 * id_size + 8
                     (cp,) = struct.unpack_from(">H", data, p)
                     p += 2
@@ -86,25 +95,35 @@ def main(path):
                     p += 2
                     for _ in range(ns):
                         t = data[p + id_size]
+                        if t == 2:
+                            refs.append(rid(p + id_size + 1))
                         p += id_size + 1 + (id_size if t == 2 else TYPE_SIZE[t])
                     (nf,) = struct.unpack_from(">H", data, p)
+                    types = [data[p + 2 + k * (id_size + 1) + id_size] for k in range(nf)]
+                    layouts[cid] = (sup, types)
+                    class_refs.append(refs)
                     p += 2 + nf * (id_size + 1)
                 elif st == 0x21:
                     sub["instance"] += 1
                     see(rid(p))
+                    objects.add(rid(p))
                     cls = rid(p + id_size + 4)
                     inst_by_class[cls] += 1
                     (nbytes,) = struct.unpack_from(">I", data, p + 2 * id_size + 4)
+                    instances.append((cls, p + 2 * id_size + 8, nbytes))
                     p += 2 * id_size + 8 + nbytes
                 elif st == 0x22:
                     sub["obj_array"] += 1
                     see(rid(p))
+                    objects.add(rid(p))
                     (n,) = struct.unpack_from(">I", data, p + id_size + 4)
                     obj_array_elems += n
+                    obj_arrays.append((rid(p + id_size + 8), p + 2 * id_size + 8, n))
                     p += 2 * id_size + 8 + n * id_size
                 elif st == 0x23:
                     sub["prim_array"] += 1
                     see(rid(p))
+                    objects.add(rid(p))
                     (n,) = struct.unpack_from(">I", data, p + id_size + 4)
                     t = data[p + id_size + 8]
                     prim_array_bytes += n * TYPE_SIZE[t]
@@ -112,6 +131,42 @@ def main(path):
                 else:
                     raise SystemExit(f"unknown sub-record 0x{st:02x} at {p - 1}")
         pos = end
+
+    # Reference edges (the object graph the Rust index builds, feat-091).
+    def ref_offsets(cid):
+        offs, at, seen_classes = [], 0, 0
+        while cid in layouts and seen_classes < 1024:
+            sup, types = layouts[cid]
+            for t in types:
+                if t == 2:
+                    offs.append(at)
+                at += id_size if t == 2 else TYPE_SIZE[t]
+            cid, seen_classes = sup, seen_classes + 1
+        return offs
+
+    offsets_cache = {}
+    edges = Counter()
+    for cls, start, nbytes in instances:
+        offs = offsets_cache.get(cls)
+        if offs is None:
+            offs = offsets_cache[cls] = ref_offsets(cls)
+        for o in offs:
+            if o + id_size <= nbytes:
+                v = rid(start + o)
+                if v != 0 and v in objects:
+                    edges["instance_fields"] += 1
+        if cls in objects:
+            edges["class_edges"] += 1
+    for cls, start, n in obj_arrays:
+        for k in range(n):
+            v = rid(start + k * id_size)
+            if v != 0 and v in objects:
+                edges["array_elements"] += 1
+        if cls in objects:
+            edges["array_class_edges"] += 1
+    for refs in class_refs:
+        edges["class_refs"] += sum(1 for v in refs if v != 0 and v in objects)
+    edges["total"] = sum(edges.values())
 
     def class_name(cid):
         return utf8.get(class_name_id.get(cid), f"0x{cid:x}")
@@ -129,6 +184,8 @@ def main(path):
         "min_object_id": min_id,
         "max_object_id": max_id,
         "app_instances": dict(sorted(app.items())),
+        "objects": len(objects),
+        "edges": dict(sorted(edges.items())),
     }, sys.stdout, indent=2)
     sys.stdout.write("\n")
 

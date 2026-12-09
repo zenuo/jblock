@@ -1971,6 +1971,27 @@ FEATURE_CHECKS["feat-090"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-091"] = {
+  cargo: [
+    "idmap_compact_and_full_variants",
+    "idmap_skewed_distribution",
+    "index_synthetic_graph_is_exact",
+    "index_matches_reference_counts",
+    "index_presized_and_grown_columns_agree",
+    "index_shallow_sizes_match_summary",
+    "index_rejects_duplicate_ids_and_survives_truncation",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/index.rs", ["try_reserve_exact", "IndexError::OutOfMemory", "pub fn build_index"]) &&
+        contains("crates/jblock-heap/src/idmap.rs", "pub type ObjIdx = u32;") &&
+        ["jdk21-all", "jdk21-live", "jdk8-live"].every((s) => contains(`tests/fixtures/heap/${s}.counts.json`, '"edges"')),
+      detail: "explicit-width columns with fallible allocation; edge counts from the independent Python reference",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

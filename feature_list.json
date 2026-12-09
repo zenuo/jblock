@@ -1202,13 +1202,13 @@
       "dependencies": [
         "feat-086"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Explicit integer widths, no usize in index data",
         "IdMap both variants covered by tests",
         "Reference counts match an independent reference for the fixtures"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap: idmap.rs (ObjIdx = u32; IdMap Shifted32 / Full64 chosen from alignment + span, bucket table over high key bits ~0.5 B/object, index_of / id_of), index.rs (build_index(rescan, opts): pass 1 collects id / kind / class / offset / array length + layouts + roots, adaptive stable sort of a permutation (S: HotSpot writes objects in address order, only the class dumps up front are out of order: 345 of 13.4 M), permuted columns, size model, shallow8, per-object reference bounds → presized CSR; pass 2 links refs (class edge, instance fields, array elements, class super/loader/signers/pd/statics), compaction + shrink; all big columns via try_reserve_exact → IndexError::OutOfMemory; duplicate ids rejected; offsets as u32 + u8 (doc D07 updated)). Python reference extended with object / edge counts; tests: exact synthetic graph (unsorted ids, dangling refs, statics, supers), objects + edges equal the reference for jdk21-all / jdk21-live / jdk8-live and 1.0.1, presized vs grown, per-class shallow = summary, truncation, duplicates. Native: 13.4 M objects / 23.9 M edges in 0.81 s; 49.4 M / 87.7 M in 3.04 s, index 1,402 MiB = 29.8 B/object, peak RSS 1.66 GB."
     },
     {
       "id": "feat-092",

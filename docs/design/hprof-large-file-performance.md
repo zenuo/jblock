@@ -39,7 +39,7 @@
 | D04 | id → 下标映射 | `enum IdMap { Shifted32, Full64 }`。对象下标取 id 排序后的名次，所以排序后的数组同时充当下标 → id 的反查表。`Shifted32` 存 `(id - min_id) >> 3` 的 u32，前提是所有 id 都按 8 字节对齐且跨度小于 32 GiB；不满足时自动用 `Full64` | 新增一个枚举分支即可；调用方只用 `lookup` / `id_of` | profiling 显示二分查找是热点时，加一层高位桶索引 |
 | D05 | 索引存储 | `HeapIndex` 采用列式存储（SoA），字段私有，只通过方法访问。Pass 1 结束后按精确计数用 `try_reserve_exact` 一次分配。**S1：wasm32 单次分配上限 2 GiB（`isize::MAX`），总量约 3.75 GiB**，所以每列都必须小于 2 GiB（最宽的 `u64` 列可容纳约 2.6 亿对象，超过 wasm32 总容量，不构成额外限制），且分配失败要走错误路径 | 每列的物理表示（`Vec`、OPFS、wasm 外的 JS ArrayBuffer）可以单独替换 | 实测峰值超出 §5.3 的预算 |
 | D06 | 大小列 | `enum SizeColumn { Units8(Vec<u32>), Bytes(Vec<u64>) }`。默认以 8 字节为单位存 u32，可覆盖 32 GiB；总堆超过 32 GiB 时（只会出现在 C 档 / CLI）自动改用 u64 | 枚举分支 | — |
-| D07 | 文件偏移列 | 每 4 GiB 一个分区，存一张分区基址表，每个对象只存 u32 偏移 | 藏在访问方法后面 | — |
+| D07 | 文件偏移列 | **实现**：每个对象存 `u32` 低位 + `u8` 高位（5 B/对象，支持 1 TiB 文件）。原计划的"分区基址表 + u32"要求偏移按下标单调，而下标是按 id 排序的，与文件顺序不一致 | 藏在访问方法后面 | — |
 | D08 | 支配树算法 | `fn immediate_dominators(fwd: &Csr, rev: &Csr, roots) -> Vec<ObjIdx>`。先实现**迭代版** Semi-NCA 或 Lengauer-Tarjan（任选其一） | 函数签名固定，可以替换算法，也可以拿另一个算法做交叉校验 | M2 实测耗时超出预算 |
 | D09 | 支配树在哪里算 | 先和索引放在同一个 Worker 里 | 改成独立 Worker 只是消息协议的变化：把 CSR 拷贝出去，算完返回 idom，然后 terminate，峰值随实例一起释放 | M2 实测峰值超出 wasm32 预算 |
 | D10 | Path to GC Roots | 从 GC Roots 做一次 BFS，记录父指针（4 B/对象），给出最短的一条路径。多条路径时按需扫描 | 以后要做全量反向图或"合并最短路径"，可以在现有结构上叠加 | 需要对标 MAT 的 *Merge Shortest Paths* |

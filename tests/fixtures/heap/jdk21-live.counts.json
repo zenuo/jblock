@@ -32,5 +32,14 @@
     "HeapWorkload$Holder": 4,
     "HeapWorkload$LeakEntry": 2000,
     "HeapWorkload$Node": 10000
+  },
+  "objects": 47653,
+  "edges": {
+    "array_class_edges": 1425,
+    "array_elements": 27233,
+    "class_edges": 31101,
+    "class_refs": 1682,
+    "instance_fields": 39851,
+    "total": 101292
   }
 }
