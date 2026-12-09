@@ -1,6 +1,6 @@
 # HPROF 堆转储分析 — 大文件 / 高性能技术方案
 
-> 状态：**草案，待评审**（2026-12-09）。本文只覆盖与大文件和性能相关的架构：I/O、索引、内存、构建产物、并行、缓存。功能层的内容（Leak Suspects 规则、OQL、对象浏览 UI、与 GC 日志 / 线程转储联动）另写设计文档，本文只为它们预留接口。
+> 状态：**已评审，实施中**（2026-12-09 确认 §8 决策）。任务拆分见 §6.1 与 `feature_list.json` 的 `feat-083` – `feat-096`。本文只覆盖与大文件和性能相关的架构：I/O、索引、内存、构建产物、并行、缓存。功能层的内容（Leak Suspects 规则、OQL、对象浏览 UI、与 GC 日志 / 线程转储联动）另写设计文档，本文只为它们预留接口。
 >
 > 本文中的数值（每对象字节数、吞吐、容量分级）都是**估算**，由 §6 的 M0 原型和 M2 实测校准后再回填。
 
@@ -179,7 +179,28 @@ WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象�
 
 - OPFS 索引缓存（D18）、CLI 导出 `.jbidx`（D19）、独立的支配树 Worker（D09）、多 Worker 分段扫描（D15）。
 
-评审通过后，再按里程碑在 `feature_list.json` 中登记功能条目（从 feat-083 开始），每条附带 `scripts/e2e-features.mjs` 检查。
+### 6.1 任务拆分（`feature_list.json`）
+
+按执行顺序编号；每条都附带 `scripts/e2e-features.mjs` 检查。
+
+| id | 内容 | 里程碑 | 依赖 |
+| --- | --- | --- | --- |
+| feat-083 | 堆转储语料采集脚本 + 入库小 fixture（S4） | M0 | — |
+| feat-084 | wasm64 可行性原型（S1） | M0 | — |
+| feat-085 | `crates/jblock-heap` workspace 拆分 + 构建 / 门禁接入（D12、D13） | M1 | — |
+| feat-086 | HPROF push 扫描器、记录模型、visitor、`ReadAt` 与块缓存、截断容错（D01、D02、D20、D22） | M1 | 083, 085 |
+| feat-087 | 扫描吞吐基准（S2），确定优化级别与块大小 | M0/M1 | 086 |
+| feat-088 | 流式摘要：直方图、线程栈、大数组、GC root 统计 + CLI 输出 | M1 | 086 |
+| feat-089 | `.gz` hprof（S3 + D17），Web 与 CLI | M1 | 086 |
+| feat-090 | Web：`HeapSession`、`heap.worker.ts`、导入识别、摘要页、进度与取消 | M1 | 088 |
+| feat-091 | IdMap、HeapIndex、CSR（D03–D07、D11） | M2 | 086 |
+| feat-092 | GC root 路径、支配树、retained size、`AnalysisOptions`（D08、D10、U3） | M2 | 091 |
+| feat-093 | 峰值预估与降级、实测回填容量模型（D21） | M2 | 092 |
+| feat-094 | Web 与 CLI：支配树、retained 直方图、Path to GC Roots | M2 | 090, 092 |
+| feat-095 | wasm64 产物 + 运行时选择（仅在 S1 通过时） | M3 | 084, 093 |
+| feat-096 | CLI GitHub Release 发布 + 网页下载入口 | — | 088 |
+
+M4（索引缓存、`.jbidx`、独立支配树 Worker、多 Worker 扫描）不预先登记，等 M2 数据表明需要时再加。
 
 ## 7. 测试与基准
 
@@ -190,10 +211,19 @@ WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象�
 - **基准**：每个阶段记录耗时、MB/s、峰值 `memory.buffer.byteLength`，写入 `progress.md`。e2e 对入库的小 fixture 断言结果，并设一个宽松的时间上限。
 - **验证门禁**：`init.sh` 和 CI 增加 heap crate 的测试与 wasm 构建；wasm64 构建作为 CI 的可选任务，失败不阻塞。
 
-## 8. 开放问题
+## 8. 评审结论（2026-12-09）
 
-1. §1 的容量分级阈值取决于 S2 和 M2 的实测结果，评审时先按估算值接受。
-2. 在 Safari 27.3 稳定版普及之前，Safari 用户打开超过 3 GB 的 dump 只能走 CLI，是否接受？
-3. U3：默认完全对齐 MAT（丢弃不可达对象），是否还需要提供"包含不可达对象"的开关？
-4. C 档依赖本地安装 jblock CLI，目前 CLI 还没有分发渠道（cargo install / Release 二进制），是否需要一起规划？
-5. 是否支持 Android hprof（`JAVA PROFILE 1.0.3`，带额外的记录类型）？
+1. §1 的容量分级阈值先按估算值接受，由 S2 和 M2 的实测结果校准。
+2. **接受**：在 Safari 27.3 稳定版普及之前，Safari 用户打开超过 3 GB 的 dump 只能走 CLI。
+3. **需要**"包含不可达对象"开关：默认对齐 MAT（丢弃不可达对象），`AnalysisOptions` 提供 `keep_unreachable`，结果里记录所用口径（U3）。
+4. **CLI 分发**：通过 GitHub Release 发布各平台二进制，网页上的降级提示和帮助里给出下载链接（feat-096）。
+5. **格式范围（hprof 解析器第一版）**：
+
+| 格式 | 第一版 |
+| --- | --- |
+| HotSpot `JAVA PROFILE 1.0.2`（分段） | 支持（核心） |
+| HotSpot `JAVA PROFILE 1.0.1`（单个 `HEAP_DUMP` 记录） | 支持；不可按段并行 |
+| HotSpot `-gz` 压缩 | 支持（feat-089，方式由 S3 决定） |
+| GraalVM Native Image hprof | 容错解析，实测可用即视为支持 |
+| Android `JAVA PROFILE 1.0.3` | 扫描器识别其额外子记录并正确跳过（子记录没有长度前缀，不认识就无法继续解析），不做 Android 专项分析（堆区过滤、Bitmap 等） |
+| OpenJ9 PHD、OS core dump、YourKit / JProfiler 快照 | 不支持；识别后给出转换建议（core dump → `jhsdb jmap --binaryheap`） |

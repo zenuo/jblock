@@ -1080,6 +1080,207 @@
         "cargo + web tests with a real gzipped fixture"
       ],
       "evidence": "web importFiles.ts: gzip detected by magic bytes, gunzipped with DecompressionStream, '.gz' dropped from the name, failures listed in gzipFailed → localized error (8 locales) after the import; CLI decode_text(): MultiGzDecoder for files and stdin, clear errors for corrupt gzip / non-UTF-8; flate2 only under the cli feature (WASM unchanged). Fixture g1-rotated-jdk21.log.1.gz = gzip -n -9 of a real segment. Tests: scripts/test-import-files.mjs (gzip + corrupt), cargo cli_gzip_inputs (4 segments with one gzipped → 1 JVM +3 segments). Browser: same set with the .gz segment → one JVM (+3), decompressed name shown, corrupt .gz reported, no page errors."
+    },
+    {
+      "id": "feat-083",
+      "name": "Heap dump corpus capture + small HPROF fixtures (S4)",
+      "description": "scripts/capture-heap-dumps.sh + HeapWorkload.java generate real HotSpot dumps (leak map, duplicate strings, deep linked list, large arrays, many threads). Small fixtures are committed; 100 MB / 1 GB / 4 GB corpus stays local. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [],
+      "status": "planned",
+      "acceptance": [
+        "Script captures dumps with jcmd GC.heap_dump from JDK 21 (1.0.2) and JDK 8 (1.0.1 when the heap allows it), plus a -gz variant",
+        "Committed fixtures under tests/fixtures/heap/ are each < 2 MB",
+        "Local corpus sizes are parameterized and documented, never committed"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-084",
+      "name": "wasm64 feasibility spike (S1)",
+      "description": "Nightly + -Zbuild-std + wasm-bindgen: export a function, allocate and touch > 4 GiB, run in Chrome; compare wasm32 vs wasm64 speed for the same code. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [],
+      "status": "planned",
+      "acceptance": [
+        "Spike source and build script live under spikes/wasm64/ (not part of the gates)",
+        "Result (pass/fail, toolchain versions, speed ratio) recorded in the design doc D14 and progress.md"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-085",
+      "name": "jblock-heap crate + workspace + build/gate integration (D12, D13)",
+      "description": "Cargo workspace with member crates/jblock-heap (pure Rust, host-testable); separate wasm build into web/src/wasm-heap; opt-level 3 for the heap crate only; init.sh, CI and e2e include the crate. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [],
+      "status": "planned",
+      "acceptance": [
+        "cargo test runs jblock-heap tests in init.sh / CI / e2e",
+        "pnpm run wasm:heap builds web/src/wasm-heap; existing web/src/wasm unchanged in size",
+        "[profile.release.package.jblock-heap] opt-level = 3"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-086",
+      "name": "HPROF push scanner, record model, visitors, ReadAt + block cache, truncation tolerance",
+      "description": "State machine fed arbitrary chunks; emits visitor events for top-level records and heap sub-records; primitive array contents skipped; Android 1.0.3 sub-records parsed and skipped; truncated files stop at the last complete record with a diagnostic. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-083",
+        "feat-085"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Same events regardless of chunk boundaries (fuzzed chunk sizes)",
+        "1.0.1 and 1.0.2 fixtures scan to the same record counts as an independent reference",
+        "Truncated fixture yields a diagnostic instead of an error/panic",
+        "ReadAt trait with LRU block cache; host adapter for files"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-087",
+      "name": "Scan throughput benchmark (S2)",
+      "description": "Measure scanner MB/s natively and in wasm (opt-level z / s / 3, chunk sizes 1 / 4 / 16 MiB, FileReaderSync vs async slice in Chrome); fix D13 / D01 parameters and the §5.4 budget. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-086"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Benchmark script committed; results table recorded in the design doc",
+        "Chosen opt-level and chunk size applied to the build / worker"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-088",
+      "name": "Streaming heap summary + CLI output (M1)",
+      "description": "Single pass without an id map: header info, class histogram (count, shallow size), threads with stack traces, largest arrays, GC root counts by kind. CLI `jblock <file.hprof>` prints it (text / JSON). Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-086"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Histogram counts match an independent reference for the fixtures",
+        "Constant memory: no per-object allocation in the summary pass",
+        "CLI detects HPROF by magic, text and JSON output, exit code semantics documented"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-089",
+      "name": "Gzip-compressed HPROF (S3 + D17)",
+      "description": "Detect gzip-wrapped HPROF in web and CLI; use block random access when the HotSpot gzip blocks allow it, else stream-decompress. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-086"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "S3 result recorded (HotSpot -gz layout)",
+        "-gz fixture produces the same summary as the uncompressed dump in CLI and web"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-090",
+      "name": "Web heap session, worker, import detection, summary page (M1)",
+      "description": "HeapSession wasm binding in a lazily loaded heap.worker.ts; files are read in chunks via File.slice (never file.text()); HPROF detected by magic before the binary skip; summary page with paginated histogram, threads and arrays; progress + cancel. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-088"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Main wasm bundle unchanged; heap wasm lazily loaded",
+        "Import of a .hprof shows the summary page; progress events ≤ 250 ms; cancel terminates the worker",
+        "UI strings in all 8 locales; browser verification recorded"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-091",
+      "name": "Heap object index: IdMap, columnar HeapIndex, CSR (M2)",
+      "description": "Pass 1 columns presized from counts, id radix sort → rank IdMap (Shifted32 / Full64), pass 2 outbound references into a presized CSR with null compaction. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-086"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Explicit integer widths, no usize in index data",
+        "IdMap both variants covered by tests",
+        "Reference counts match an independent reference for the fixtures"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-092",
+      "name": "Dominator tree, retained sizes, GC root paths, AnalysisOptions (M2)",
+      "description": "Iterative dominator algorithm, retained size by post-order accumulation, BFS parent pointers for shortest path to GC roots, keep_unreachable option (default MAT-like discard). Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-091"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "10^6-node linked list does not overflow the stack",
+        "Retained sizes cross-checked by a naive reference on small graphs",
+        "Top dominators match MAT for the fixtures (local check recorded)"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-093",
+      "name": "Peak-memory estimate + graceful degrade (M2, D21)",
+      "description": "Estimate objects / peak bytes from header + first segment; try_reserve for large columns; clear error suggesting wasm64 / CLI; measured peaks back-filled into the capacity model. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-092"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Allocation failure returns an error instead of trapping",
+        "Measured bytes/object recorded in the design doc §5.3"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-094",
+      "name": "Web + CLI: dominator tree, retained histogram, path to GC roots (M2)",
+      "description": "Paginated dominator tree and retained histogram, path to GC roots for a selected object, in web (8 locales) and CLI sections. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-090",
+        "feat-092"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Web page shows dominator tree with retained sizes and path to roots; browser verification recorded",
+        "CLI sections for dominators / retained histogram"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-095",
+      "name": "wasm64 build + runtime selection (M3, only if S1 passes)",
+      "description": "Second heap artifact built with nightly for wasm64; worker picks it when Memory64 is supported and the estimate exceeds the wasm32 budget. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-084",
+        "feat-093"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Feature detection + fallback to wasm32",
+        "Pointer handling via Number() in hand-written memory code"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-096",
+      "name": "CLI GitHub Release + web download entry",
+      "description": "Tag-triggered workflow publishes the CLI binaries to a GitHub Release; the web degrade prompt and help link to the release page. Design: docs/design/hprof-large-file-performance.md.",
+      "dependencies": [
+        "feat-088"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Release workflow on v* tags attaches linux / windows / macos binaries",
+        "Web links to the releases page"
+      ],
+      "evidence": ""
     }
   ]
 }
