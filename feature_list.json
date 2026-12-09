@@ -1127,14 +1127,14 @@
         "feat-083",
         "feat-085"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Same events regardless of chunk boundaries (fuzzed chunk sizes)",
         "1.0.1 and 1.0.2 fixtures scan to the same record counts as an independent reference",
         "Truncated fixture yields a diagnostic instead of an error/panic",
         "ReadAt trait with LRU block cache; host adapter for files"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap/src/hprof: push Scanner (feed arbitrary chunks, carry buffer only for straddling units, prim array data skipped, object array elements streamed, zero-length records), Visitor trait with no-op defaults + tuple fan-out, record model (Header/Version/BasicType/RootKind/ClassDump/Instance/ObjArray/PrimArray), Android 1.0.3 sub-records parsed and skipped, finish() reports Truncation{offset, context} and balances open arrays / heap dump records. source.rs: ReadAt (sync) + read_batch (offset-ordered) + BlockCache LRU + FileSource. Tests (16): counts equal scripts/hprof-ref.py output for jdk21-all / jdk21-live / jdk8-live (top-level, sub-records, roots, elements, prim bytes, min/max id, app classes); event digest identical for 1-byte, LCG, 4 KiB and 1 MiB chunks; 1.0.1 conversion; Android synthetic; 4/8-byte ids; 40 truncation cut points; error cases. Native corpus check (examples/scan): 2.6 GB / 49.4 M objects complete, LeakEntry 9,586,980 and Node 1,000,000 equal to GC.class_histogram, 6.4 GB/s warm cache."
     },
     {
       "id": "feat-087",

@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T13:33:03.808Z",
+  "generated_at": "2026-12-09T13:41:48.205Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 187,
+    "cargo_passed": 202,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -2786,13 +2786,88 @@
     {
       "id": "feat-086",
       "name": "HPROF push scanner, record model, visitors, ReadAt + block cache, truncation tolerance",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:scanner_matches_reference_jdk21_all",
           "ok": true,
-          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
+          "detail": "passed as hprof::tests::scanner_matches_reference_jdk21_all"
+        },
+        {
+          "name": "cargo:scanner_matches_reference_jdk21_live",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_matches_reference_jdk21_live"
+        },
+        {
+          "name": "cargo:scanner_matches_reference_jdk8_live",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_matches_reference_jdk8_live"
+        },
+        {
+          "name": "cargo:scanner_app_counts_match_workload",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_app_counts_match_workload"
+        },
+        {
+          "name": "cargo:scanner_events_independent_of_chunk_boundaries",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_events_independent_of_chunk_boundaries"
+        },
+        {
+          "name": "cargo:scanner_reads_v101_single_heap_dump_record",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_reads_v101_single_heap_dump_record"
+        },
+        {
+          "name": "cargo:scanner_android_v103_extra_records",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_android_v103_extra_records"
+        },
+        {
+          "name": "cargo:scanner_four_byte_ids_and_class_details",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_four_byte_ids_and_class_details"
+        },
+        {
+          "name": "cargo:scanner_reports_truncation_without_error",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_reports_truncation_without_error"
+        },
+        {
+          "name": "cargo:scanner_truncated_inside_primitive_array_data",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_truncated_inside_primitive_array_data"
+        },
+        {
+          "name": "cargo:scanner_rejects_non_hprof_and_bad_records",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_rejects_non_hprof_and_bad_records"
+        },
+        {
+          "name": "cargo:scanner_skips_unknown_top_level_records",
+          "ok": true,
+          "detail": "passed as hprof::tests::scanner_skips_unknown_top_level_records"
+        },
+        {
+          "name": "cargo:block_cache_reads_across_blocks_and_evicts_lru",
+          "ok": true,
+          "detail": "passed as source::tests::block_cache_reads_across_blocks_and_evicts_lru"
+        },
+        {
+          "name": "cargo:read_batch_returns_request_order",
+          "ok": true,
+          "detail": "passed as source::tests::read_batch_returns_request_order"
+        },
+        {
+          "name": "static:independent Python reference counts committed for the fixtures",
+          "ok": true,
+          "detail": "independent Python reference counts committed for the fixtures"
+        },
+        {
+          "name": "static:synchronous ReadAt + batch reads + LRU block cache (D01, U1)",
+          "ok": true,
+          "detail": "synchronous ReadAt + batch reads + LRU block cache (D01, U1)"
         }
       ]
     },

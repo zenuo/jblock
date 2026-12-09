@@ -1837,6 +1837,37 @@ FEATURE_CHECKS["feat-085"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-086"] = {
+  cargo: [
+    "scanner_matches_reference_jdk21_all",
+    "scanner_matches_reference_jdk21_live",
+    "scanner_matches_reference_jdk8_live",
+    "scanner_app_counts_match_workload",
+    "scanner_events_independent_of_chunk_boundaries",
+    "scanner_reads_v101_single_heap_dump_record",
+    "scanner_android_v103_extra_records",
+    "scanner_four_byte_ids_and_class_details",
+    "scanner_reports_truncation_without_error",
+    "scanner_truncated_inside_primitive_array_data",
+    "scanner_rejects_non_hprof_and_bad_records",
+    "scanner_skips_unknown_top_level_records",
+    "block_cache_reads_across_blocks_and_evicts_lru",
+    "read_batch_returns_request_order",
+  ],
+  static: [
+    () => ({
+      ok:
+        ["jdk21-all", "jdk21-live", "jdk8-live"].every((s) => fileNonEmpty(`tests/fixtures/heap/${s}.counts.json`)) &&
+        contains("scripts/hprof-ref.py", "Independent reference counts"),
+      detail: "independent Python reference counts committed for the fixtures",
+    }),
+    () => ({
+      ok: containsAll("crates/jblock-heap/src/source.rs", ["pub trait ReadAt", "fn read_batch", "pub struct BlockCache"]),
+      detail: "synchronous ReadAt + batch reads + LRU block cache (D01, U1)",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

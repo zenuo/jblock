@@ -8,6 +8,10 @@
 //! Index data uses explicit integer widths (`u32` / `u64`), never `usize`, so
 //! the same code and on-disk layouts work for wasm32, wasm64 and the host.
 
+pub mod hprof;
+pub mod source;
+#[cfg(test)]
+mod testutil;
 #[cfg(target_family = "wasm")]
 mod wasm;
 

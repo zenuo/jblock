@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Independent reference counts for HPROF files (feat-086).
+
+A deliberately simple, whole-file, non-streaming walker written separately from
+the Rust scanner. Its output is committed as tests/fixtures/heap/*.counts.json
+and the Rust tests must reproduce it exactly.
+
+Usage: python3 -I scripts/hprof-ref.py FILE.hprof[.gz] > FILE.counts.json
+"""
+
+import gzip
+import json
+import struct
+import sys
+from collections import Counter
+
+TYPE_SIZE = {4: 1, 5: 2, 6: 4, 7: 8, 8: 1, 9: 2, 10: 4, 11: 8}
+TOP_NAMES = {
+    0x01: "utf8", 0x02: "load_class", 0x03: "unload_class", 0x04: "stack_frame",
+    0x05: "stack_trace", 0x0C: "heap_dump", 0x1C: "heap_dump_segment", 0x2C: "heap_dump_end",
+}
+ROOT_NAMES = {
+    0xFF: "unknown", 0x01: "jni_global", 0x02: "jni_local", 0x03: "java_frame",
+    0x04: "native_stack", 0x05: "sticky_class", 0x06: "thread_block", 0x07: "monitor_used",
+    0x08: "thread_object",
+}
+
+
+def main(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rb") as f:
+        data = f.read()
+    nul = data.index(b"\0")
+    version = data[:nul].decode()
+    id_size = struct.unpack_from(">I", data, nul + 1)[0]
+    pos = nul + 1 + 12
+
+    def rid(p):
+        return int.from_bytes(data[p:p + id_size], "big")
+
+    top = Counter()
+    sub = Counter()
+    roots = Counter()
+    utf8 = {}
+    class_name_id = {}
+    inst_by_class = Counter()
+    obj_array_elems = 0
+    prim_array_bytes = 0
+    min_id, max_id = None, None
+
+    def see(obj):
+        nonlocal min_id, max_id
+        min_id = obj if min_id is None else min(min_id, obj)
+        max_id = obj if max_id is None else max(max_id, obj)
+
+    while pos < len(data):
+        tag = data[pos]
+        length = struct.unpack_from(">I", data, pos + 5)[0]
+        body = pos + 9
+        end = body + length
+        top[TOP_NAMES.get(tag, "other")] += 1
+        if tag == 0x01:
+            utf8[rid(body)] = data[body + id_size:end].decode("utf-8", "replace")
+        elif tag == 0x02:
+            class_name_id[rid(body + 4)] = rid(body + 8 + id_size)
+        elif tag in (0x0C, 0x1C):
+            p = body
+            while p < end:
+                st = data[p]
+                p += 1
+                if st in ROOT_NAMES:
+                    roots[ROOT_NAMES[st]] += 1
+                    p += id_size + {0xFF: 0, 0x01: id_size, 0x02: 8, 0x03: 8, 0x04: 4,
+                                    0x05: 0, 0x06: 4, 0x07: 0, 0x08: 8}[st]
+                    sub["root"] += 1
+                elif st == 0x20:
+                    sub["class_dump"] += 1
+                    see(rid(p))
+                    p += 7 * id_size + 8
+                    (cp,) = struct.unpack_from(">H", data, p)
+                    p += 2
+                    for _ in range(cp):
+                        t = data[p + 2]
+                        p += 3 + (id_size if t == 2 else TYPE_SIZE[t])
+                    (ns,) = struct.unpack_from(">H", data, p)
+                    p += 2
+                    for _ in range(ns):
+                        t = data[p + id_size]
+                        p += id_size + 1 + (id_size if t == 2 else TYPE_SIZE[t])
+                    (nf,) = struct.unpack_from(">H", data, p)
+                    p += 2 + nf * (id_size + 1)
+                elif st == 0x21:
+                    sub["instance"] += 1
+                    see(rid(p))
+                    cls = rid(p + id_size + 4)
+                    inst_by_class[cls] += 1
+                    (nbytes,) = struct.unpack_from(">I", data, p + 2 * id_size + 4)
+                    p += 2 * id_size + 8 + nbytes
+                elif st == 0x22:
+                    sub["obj_array"] += 1
+                    see(rid(p))
+                    (n,) = struct.unpack_from(">I", data, p + id_size + 4)
+                    obj_array_elems += n
+                    p += 2 * id_size + 8 + n * id_size
+                elif st == 0x23:
+                    sub["prim_array"] += 1
+                    see(rid(p))
+                    (n,) = struct.unpack_from(">I", data, p + id_size + 4)
+                    t = data[p + id_size + 8]
+                    prim_array_bytes += n * TYPE_SIZE[t]
+                    p += id_size + 9 + n * TYPE_SIZE[t]
+                else:
+                    raise SystemExit(f"unknown sub-record 0x{st:02x} at {p - 1}")
+        pos = end
+
+    def class_name(cid):
+        return utf8.get(class_name_id.get(cid), f"0x{cid:x}")
+
+    app = {class_name(c): n for c, n in inst_by_class.items() if "HeapWorkload" in class_name(c)}
+    json.dump({
+        "version": version,
+        "id_size": id_size,
+        "file_bytes": len(data),
+        "top_level": dict(sorted(top.items())),
+        "sub_records": dict(sorted(sub.items())),
+        "roots": dict(sorted(roots.items())),
+        "obj_array_elements": obj_array_elems,
+        "prim_array_bytes": prim_array_bytes,
+        "min_object_id": min_id,
+        "max_object_id": max_id,
+        "app_instances": dict(sorted(app.items())),
+    }, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -1,0 +1,37 @@
+{
+  "version": "JAVA PROFILE 1.0.2",
+  "id_size": 8,
+  "file_bytes": 10132555,
+  "top_level": {
+    "heap_dump_end": 1,
+    "heap_dump_segment": 14,
+    "load_class": 629,
+    "stack_frame": 59,
+    "stack_trace": 12,
+    "utf8": 41882
+  },
+  "sub_records": {
+    "class_dump": 627,
+    "instance": 34671,
+    "obj_array": 1563,
+    "prim_array": 17166,
+    "root": 689
+  },
+  "roots": {
+    "java_frame": 114,
+    "jni_global": 44,
+    "sticky_class": 520,
+    "thread_object": 11
+  },
+  "obj_array_elements": 53324,
+  "prim_array_bytes": 5786873,
+  "min_object_id": 4227858432,
+  "max_object_id": 4251296408,
+  "app_instances": {
+    "HeapWorkload$$Lambda+0x0000767744001000": 4,
+    "HeapWorkload$Garbage": 1000,
+    "HeapWorkload$Holder": 4,
+    "HeapWorkload$LeakEntry": 2000,
+    "HeapWorkload$Node": 10000
+  }
+}

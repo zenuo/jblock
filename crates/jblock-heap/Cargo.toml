@@ -9,6 +9,9 @@ repository = "https://github.com/zenuo/jblock"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
 # Bindings exist only in the wasm build; the host CLI links the pure-Rust core.
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2"
@@ -17,3 +20,4 @@ console_error_panic_hook = "0.1"
 
 [dev-dependencies]
 flate2 = "1"
+serde_json = "1"
