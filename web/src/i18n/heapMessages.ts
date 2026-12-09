@@ -103,6 +103,9 @@ const heapEn = {
   "heap.engine.wasm32": "32-bit WebAssembly (up to 3 GB for the analysis)",
   "heap.engine.wasm64": "64-bit WebAssembly (up to 12 GB for the analysis)",
   "heap.engine.useWasm64": "Analyze with the 64-bit engine (reads the file again)",
+  "help.heap.title": "Heap dumps (HPROF)",
+  "help.heap.body": "Open a .hprof from jcmd GC.heap_dump, jmap -dump or -XX:+HeapDumpOnOutOfMemoryError, also gzip-compressed. It is read in a background worker in slices, never loaded whole, then you get the class histogram, the dominator tree with retained sizes and the path from a GC root to any object. The analysis can use about 3 GB of memory in the browser, or 12 GB where 64-bit WebAssembly is available.",
+  "help.heap.cli": "Bigger dumps, or dumps on a server: the jblock CLI analyzes them natively (jblock heap.hprof).",
 };
 
 export type HeapMessageKey = keyof typeof heapEn;
@@ -206,6 +209,9 @@ const heapZh: HeapCatalog = {
   "heap.engine.wasm32": "32 位 WebAssembly（分析最多可用 3 GB）",
   "heap.engine.wasm64": "64 位 WebAssembly（分析最多可用 12 GB）",
   "heap.engine.useWasm64": "改用 64 位引擎分析（会重新读取文件）",
+  "help.heap.title": "堆转储（HPROF）",
+  "help.heap.body": "可以打开 jcmd GC.heap_dump、jmap -dump 或 -XX:+HeapDumpOnOutOfMemoryError 生成的 .hprof，也支持 gzip 压缩。文件在后台 Worker 中分块读取，不会整个载入内存；之后可以看到类直方图、带 retained size 的支配树，以及任意对象到 GC Root 的路径。浏览器中分析最多可用约 3 GB 内存，支持 64 位 WebAssembly 的浏览器可用 12 GB。",
+  "help.heap.cli": "更大的转储，或者转储在服务器上：用 jblock CLI 在本地原生分析（jblock heap.hprof）。",
 };
 
 const heapPt: HeapCatalog = {
@@ -306,6 +312,9 @@ const heapPt: HeapCatalog = {
   "heap.engine.wasm32": "WebAssembly de 32 bits (até 3 GB para a análise)",
   "heap.engine.wasm64": "WebAssembly de 64 bits (até 12 GB para a análise)",
   "heap.engine.useWasm64": "Analisar com o motor de 64 bits (lê o arquivo de novo)",
+  "help.heap.title": "Heap dumps (HPROF)",
+  "help.heap.body": "Abra um .hprof de jcmd GC.heap_dump, jmap -dump ou -XX:+HeapDumpOnOutOfMemoryError, também compactado com gzip. Ele é lido em partes num worker em segundo plano, nunca inteiro, e depois você vê o histograma de classes, a árvore de dominadores com tamanhos retidos e o caminho de uma GC root até qualquer objeto. A análise pode usar cerca de 3 GB de memória no navegador, ou 12 GB onde houver WebAssembly de 64 bits.",
+  "help.heap.cli": "Dumps maiores, ou dumps num servidor: a CLI do jblock os analisa nativamente (jblock heap.hprof).",
 };
 
 const heapEs: HeapCatalog = {
@@ -406,6 +415,9 @@ const heapEs: HeapCatalog = {
   "heap.engine.wasm32": "WebAssembly de 32 bits (hasta 3 GB para el análisis)",
   "heap.engine.wasm64": "WebAssembly de 64 bits (hasta 12 GB para el análisis)",
   "heap.engine.useWasm64": "Analizar con el motor de 64 bits (vuelve a leer el archivo)",
+  "help.heap.title": "Volcados de heap (HPROF)",
+  "help.heap.body": "Abre un .hprof de jcmd GC.heap_dump, jmap -dump o -XX:+HeapDumpOnOutOfMemoryError, también comprimido con gzip. Se lee por partes en un worker en segundo plano, nunca entero, y luego obtienes el histograma de clases, el árbol de dominadores con tamaños retenidos y la ruta desde una GC root hasta cualquier objeto. El análisis puede usar unos 3 GB de memoria en el navegador, o 12 GB donde haya WebAssembly de 64 bits.",
+  "help.heap.cli": "Volcados más grandes, o volcados en un servidor: la CLI de jblock los analiza de forma nativa (jblock heap.hprof).",
 };
 
 const heapNl: HeapCatalog = {
@@ -506,6 +518,9 @@ const heapNl: HeapCatalog = {
   "heap.engine.wasm32": "32-bit WebAssembly (tot 3 GB voor de analyse)",
   "heap.engine.wasm64": "64-bit WebAssembly (tot 12 GB voor de analyse)",
   "heap.engine.useWasm64": "Analyseren met de 64-bit-engine (leest het bestand opnieuw)",
+  "help.heap.title": "Heapdumps (HPROF)",
+  "help.heap.body": "Open een .hprof van jcmd GC.heap_dump, jmap -dump of -XX:+HeapDumpOnOutOfMemoryError, ook met gzip gecomprimeerd. Het bestand wordt in stukken gelezen in een achtergrondworker, nooit in zijn geheel, waarna je het klassenhistogram, de dominatorboom met vastgehouden groottes en het pad van een GC-root naar elk object krijgt. De analyse kan in de browser ongeveer 3 GB geheugen gebruiken, of 12 GB waar 64-bit WebAssembly beschikbaar is.",
+  "help.heap.cli": "Grotere dumps, of dumps op een server: de jblock-CLI analyseert ze native (jblock heap.hprof).",
 };
 
 const heapFr: HeapCatalog = {
@@ -606,6 +621,9 @@ const heapFr: HeapCatalog = {
   "heap.engine.wasm32": "WebAssembly 32 bits (jusqu’à 3 Go pour l’analyse)",
   "heap.engine.wasm64": "WebAssembly 64 bits (jusqu’à 12 Go pour l’analyse)",
   "heap.engine.useWasm64": "Analyser avec le moteur 64 bits (relit le fichier)",
+  "help.heap.title": "Dumps de heap (HPROF)",
+  "help.heap.body": "Ouvrez un .hprof issu de jcmd GC.heap_dump, jmap -dump ou -XX:+HeapDumpOnOutOfMemoryError, éventuellement compressé en gzip. Il est lu par morceaux dans un worker en arrière-plan, jamais chargé en entier ; vous obtenez ensuite l’histogramme des classes, l’arbre des dominateurs avec les tailles retenues et le chemin d’une GC root jusqu’à n’importe quel objet. L’analyse peut utiliser environ 3 Go de mémoire dans le navigateur, ou 12 Go là où WebAssembly 64 bits est disponible.",
+  "help.heap.cli": "Pour des dumps plus gros, ou des dumps sur un serveur : la CLI jblock les analyse en natif (jblock heap.hprof).",
 };
 
 const heapJa: HeapCatalog = {
@@ -706,6 +724,9 @@ const heapJa: HeapCatalog = {
   "heap.engine.wasm32": "32 ビット WebAssembly（解析に最大 3 GB）",
   "heap.engine.wasm64": "64 ビット WebAssembly（解析に最大 12 GB）",
   "heap.engine.useWasm64": "64 ビットエンジンで解析（ファイルを再読み込みします）",
+  "help.heap.title": "ヒープダンプ（HPROF）",
+  "help.heap.body": "jcmd GC.heap_dump、jmap -dump、-XX:+HeapDumpOnOutOfMemoryError で取得した .hprof（gzip 圧縮も可）を開けます。ファイルはバックグラウンドの Worker で分割して読み込み、丸ごとメモリに載せることはありません。クラスヒストグラム、リテインドサイズ付きの支配木、任意のオブジェクトまでの GC ルートからのパスを表示します。ブラウザーでの解析には約 3 GB、64 ビット WebAssembly が使える環境では 12 GB までのメモリを使えます。",
+  "help.heap.cli": "より大きなダンプやサーバー上のダンプは、jblock CLI でネイティブに解析できます（jblock heap.hprof）。",
 };
 
 const heapKo: HeapCatalog = {
@@ -806,6 +827,9 @@ const heapKo: HeapCatalog = {
   "heap.engine.wasm32": "32비트 WebAssembly(분석에 최대 3GB)",
   "heap.engine.wasm64": "64비트 WebAssembly(분석에 최대 12GB)",
   "heap.engine.useWasm64": "64비트 엔진으로 분석(파일을 다시 읽음)",
+  "help.heap.title": "힙 덤프(HPROF)",
+  "help.heap.body": "jcmd GC.heap_dump, jmap -dump, -XX:+HeapDumpOnOutOfMemoryError로 만든 .hprof를 열 수 있으며 gzip 압축도 지원합니다. 파일은 백그라운드 워커에서 조각으로 읽으며 통째로 메모리에 올리지 않습니다. 이후 클래스 히스토그램, 유지 크기가 포함된 지배자 트리, GC 루트에서 임의 객체까지의 경로를 볼 수 있습니다. 브라우저에서는 분석에 약 3GB, 64비트 WebAssembly를 지원하는 환경에서는 12GB까지 메모리를 쓸 수 있습니다.",
+  "help.heap.cli": "더 큰 덤프나 서버에 있는 덤프는 jblock CLI로 네이티브 분석할 수 있습니다(jblock heap.hprof).",
 };
 
 export const HEAP_MESSAGES: Record<Locale, HeapCatalog> = {

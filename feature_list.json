@@ -1276,12 +1276,12 @@
       "dependencies": [
         "feat-088"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Release workflow on v* tags attaches linux / windows / macos binaries",
         "Web links to the releases page"
       ],
-      "evidence": ""
+      "evidence": ".github/workflows/ci.yml: push trigger also on v* tags; new 'release' job (needs verify + cli, only for v* tags, contents: write) downloads the three CLI artifacts, renames them jblock-linux-x86_64 / jblock-macos-aarch64 / jblock-windows-x86_64.exe, writes SHA256SUMS, warns when the tag differs from Cargo.toml's version, and runs gh release create --generate-notes --verify-tag. Staging script dry-run locally with fake artifacts (names, checksums, mismatch warning OK). Web: CLI_RELEASES_URL (web/src/cliRelease.ts) linked from the help modal's new 'Heap dumps (HPROF)' section (3 strings × 8 locales; browser-checked in en / zh / ja) and from the too-large analysis banner (when the 64-bit engine is not an option). README documents the release flow. Not exercised: the actual publish needs a pushed v* tag."
     }
   ]
 }

@@ -2065,6 +2065,25 @@ FEATURE_CHECKS["feat-095"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-096"] = {
+  cargo: [],
+  static: [
+    () => ({
+      ok:
+        containsAll(".github/workflows/ci.yml", ['tags: ["v*"]', "name: Release CLI", "startsWith(github.ref, 'refs/tags/v')", "gh release create", "SHA256SUMS", "contents: write"]),
+      detail: "tag-triggered release job attaching the three CLI binaries + checksums",
+    }),
+    () => ({
+      ok:
+        contains("web/src/cliRelease.ts", "https://github.com/zenuo/jblock/releases") &&
+        containsAll("web/src/HelpModal.tsx", ['data-testid="help-heap"', "CLI_RELEASES_URL"]) &&
+        contains("web/src/HeapResults.tsx", 'data-testid="heap-cli-link"') &&
+        contains("README.md", "CLI Release"),
+      detail: "help modal + too-large banner link to the releases page; README",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

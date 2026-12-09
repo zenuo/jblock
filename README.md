@@ -180,6 +180,8 @@ GitHub Actions workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml)�
 
 在 Actions 运行页的 Artifacts 中可下载对应平台的 `jblock` / `jblock.exe`。
 
+- **CLI Release**（feat-096，仅 `v*` tag）：`release` job 把三个平台的二进制改名为 `jblock-linux-x86_64`、`jblock-macos-aarch64`、`jblock-windows-x86_64.exe`，附 `SHA256SUMS`，发布到 [GitHub Releases](https://github.com/zenuo/jblock/releases)（tag 与 `Cargo.toml` 版本不一致时给出警告）。发布方式：`git tag v0.1.0 && git push origin v0.1.0`。网页的帮助弹窗和"超出浏览器预算"提示都链接到该页面。
+
 本地验证仍推荐：
 
 ```bash

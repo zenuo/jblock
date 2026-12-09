@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useI18n, type MessageKey } from "./i18n";
+import { CLI_RELEASES_URL } from "./cliRelease";
 import { lockBodyScroll } from "./scrollLock";
 
 type Props = {
@@ -301,6 +302,17 @@ export default function HelpModal({ onClose }: Props) {
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="help-section" aria-labelledby="help-heap-heading" data-testid="help-heap">
+          <h3 id="help-heap-heading">{t("help.heap.title")}</h3>
+          <p className="help-section-body">{t("help.heap.body")}</p>
+          <p className="help-section-body">
+            {t("help.heap.cli")}{" "}
+            <a href={CLI_RELEASES_URL} target="_blank" rel="noreferrer" data-testid="help-cli-download">
+              {t("heap.analysis.cli")}
+            </a>
+          </p>
         </section>
 
         <section className="help-section" aria-labelledby="help-java-heading">

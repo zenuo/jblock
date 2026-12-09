@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
+import { CLI_RELEASES_URL } from "./cliRelease";
 import { formatWall } from "./gcFormat";
 import { heapDominators, heapHistogram, heapPath, heapRetained } from "./heapAnalyzer";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
@@ -34,8 +35,6 @@ interface Props {
   onUseWasm64?: () => void;
 }
 
-/** Where the jblock CLI can be downloaded (feat-096). */
-export const CLI_RELEASES_URL = "https://github.com/zenuo/jblock/releases";
 
 const PAGE_SIZE = 50;
 const VERSION_LABEL: Record<HeapSummary["version"], string> = { v101: "1.0.1", v102: "1.0.2", v103: "1.0.3 (Android)" };

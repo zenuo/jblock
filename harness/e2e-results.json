@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T15:16:35.486Z",
+  "generated_at": "2026-12-09T15:18:35.791Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
@@ -3206,13 +3206,18 @@
     {
       "id": "feat-096",
       "name": "CLI GitHub Release + web download entry",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "static:tag-triggered release job attaching the three CLI binaries + checksums",
           "ok": true,
-          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+          "detail": "tag-triggered release job attaching the three CLI binaries + checksums"
+        },
+        {
+          "name": "static:help modal + too-large banner link to the releases page; README",
+          "ok": true,
+          "detail": "help modal + too-large banner link to the releases page; README"
         }
       ]
     }

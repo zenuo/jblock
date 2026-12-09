@@ -3,6 +3,8 @@ name: CI/CD
 on:
   push:
     branches: [main]
+    # feat-096: v* tags publish the CLI binaries as a GitHub Release.
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -157,6 +159,45 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.bin }}
           if-no-files-found: error
+
+  # feat-096: on a v* tag, attach the CLI binaries (+ SHA256SUMS) to a GitHub Release.
+  release:
+    name: Release CLI
+    needs: [verify, cli]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: jblock-cli-*
+          path: artifacts
+
+      - name: Stage release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [[ "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "::warning::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+          fi
+          mkdir -p release
+          cp artifacts/jblock-cli-linux-x86_64/jblock release/jblock-linux-x86_64
+          cp artifacts/jblock-cli-macos-aarch64/jblock release/jblock-macos-aarch64
+          cp artifacts/jblock-cli-windows-x86_64/jblock.exe release/jblock-windows-x86_64.exe
+          chmod +x release/jblock-linux-x86_64 release/jblock-macos-aarch64
+          (cd release && sha256sum * > SHA256SUMS)
+          ls -la release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "jblock $GITHUB_REF_NAME" --generate-notes --verify-tag
 
   deploy:
     name: Deploy GitHub Pages
