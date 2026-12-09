@@ -7,6 +7,7 @@
     "wasm": "pnpm run wasm:core && pnpm run wasm:heap",
     "wasm:core": "cd .. && wasm-pack build --target web --out-dir web/src/wasm",
     "wasm:heap": "cd .. && wasm-pack build crates/jblock-heap --target web --out-dir ../../web/src/wasm-heap",
+    "wasm:heap64": "../scripts/build-heap-wasm64.sh",
     "wasm:dev": "cd .. && wasm-pack build --dev --target web --out-dir web/src/wasm && wasm-pack build --dev crates/jblock-heap --target web --out-dir ../../web/src/wasm-heap",
     "dev": "pnpm run wasm:dev && vite",
     "build": "pnpm run wasm && tsc -b && vite build",

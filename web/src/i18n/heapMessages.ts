@@ -99,6 +99,10 @@ const heapEn = {
   "heap.nav.dominators": "Dominator tree",
   "heap.nav.path": "Path to GC root",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "Analyzer",
+  "heap.engine.wasm32": "32-bit WebAssembly (up to 3 GB for the analysis)",
+  "heap.engine.wasm64": "64-bit WebAssembly (up to 12 GB for the analysis)",
+  "heap.engine.useWasm64": "Analyze with the 64-bit engine (reads the file again)",
 };
 
 export type HeapMessageKey = keyof typeof heapEn;
@@ -198,6 +202,10 @@ const heapZh: HeapCatalog = {
   "heap.nav.dominators": "支配树",
   "heap.nav.path": "GC Root 路径",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "分析引擎",
+  "heap.engine.wasm32": "32 位 WebAssembly（分析最多可用 3 GB）",
+  "heap.engine.wasm64": "64 位 WebAssembly（分析最多可用 12 GB）",
+  "heap.engine.useWasm64": "改用 64 位引擎分析（会重新读取文件）",
 };
 
 const heapPt: HeapCatalog = {
@@ -294,6 +302,10 @@ const heapPt: HeapCatalog = {
   "heap.nav.dominators": "Árvore de dominadores",
   "heap.nav.path": "Caminho até a GC root",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "Analisador",
+  "heap.engine.wasm32": "WebAssembly de 32 bits (até 3 GB para a análise)",
+  "heap.engine.wasm64": "WebAssembly de 64 bits (até 12 GB para a análise)",
+  "heap.engine.useWasm64": "Analisar com o motor de 64 bits (lê o arquivo de novo)",
 };
 
 const heapEs: HeapCatalog = {
@@ -390,6 +402,10 @@ const heapEs: HeapCatalog = {
   "heap.nav.dominators": "Árbol de dominadores",
   "heap.nav.path": "Ruta a la GC root",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "Analizador",
+  "heap.engine.wasm32": "WebAssembly de 32 bits (hasta 3 GB para el análisis)",
+  "heap.engine.wasm64": "WebAssembly de 64 bits (hasta 12 GB para el análisis)",
+  "heap.engine.useWasm64": "Analizar con el motor de 64 bits (vuelve a leer el archivo)",
 };
 
 const heapNl: HeapCatalog = {
@@ -486,6 +502,10 @@ const heapNl: HeapCatalog = {
   "heap.nav.dominators": "Dominatorboom",
   "heap.nav.path": "Pad naar GC-root",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "Analyzer",
+  "heap.engine.wasm32": "32-bit WebAssembly (tot 3 GB voor de analyse)",
+  "heap.engine.wasm64": "64-bit WebAssembly (tot 12 GB voor de analyse)",
+  "heap.engine.useWasm64": "Analyseren met de 64-bit-engine (leest het bestand opnieuw)",
 };
 
 const heapFr: HeapCatalog = {
@@ -582,6 +602,10 @@ const heapFr: HeapCatalog = {
   "heap.nav.dominators": "Arbre des dominateurs",
   "heap.nav.path": "Chemin vers la GC root",
   "heap.threads.named": "{name} · n° {serial}",
+  "heap.facts.engine": "Analyseur",
+  "heap.engine.wasm32": "WebAssembly 32 bits (jusqu’à 3 Go pour l’analyse)",
+  "heap.engine.wasm64": "WebAssembly 64 bits (jusqu’à 12 Go pour l’analyse)",
+  "heap.engine.useWasm64": "Analyser avec le moteur 64 bits (relit le fichier)",
 };
 
 const heapJa: HeapCatalog = {
@@ -678,6 +702,10 @@ const heapJa: HeapCatalog = {
   "heap.nav.dominators": "支配木",
   "heap.nav.path": "GC ルートへのパス",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "解析エンジン",
+  "heap.engine.wasm32": "32 ビット WebAssembly（解析に最大 3 GB）",
+  "heap.engine.wasm64": "64 ビット WebAssembly（解析に最大 12 GB）",
+  "heap.engine.useWasm64": "64 ビットエンジンで解析（ファイルを再読み込みします）",
 };
 
 const heapKo: HeapCatalog = {
@@ -774,6 +802,10 @@ const heapKo: HeapCatalog = {
   "heap.nav.dominators": "지배자 트리",
   "heap.nav.path": "GC 루트 경로",
   "heap.threads.named": "{name} · #{serial}",
+  "heap.facts.engine": "분석 엔진",
+  "heap.engine.wasm32": "32비트 WebAssembly(분석에 최대 3GB)",
+  "heap.engine.wasm64": "64비트 WebAssembly(분석에 최대 12GB)",
+  "heap.engine.useWasm64": "64비트 엔진으로 분석(파일을 다시 읽음)",
 };
 
 export const HEAP_MESSAGES: Record<Locale, HeapCatalog> = {

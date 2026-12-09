@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T15:11:08.216Z",
+  "generated_at": "2026-12-09T15:16:35.486Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
@@ -3188,13 +3188,18 @@
     {
       "id": "feat-095",
       "name": "wasm64 build + runtime selection (M3, only if S1 passes)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "static:engine choice + Memory64 probe tests",
           "ok": true,
-          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+          "detail": "engine choice + Memory64 probe tests"
+        },
+        {
+          "name": "static:optional wasm64 artifact, runtime choice by size + Memory64, 64-bit switch, CI optional step",
+          "ok": true,
+          "detail": "optional wasm64 artifact, runtime choice by size + Memory64, 64-bit switch, CI optional step"
         }
       ]
     },

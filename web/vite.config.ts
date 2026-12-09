@@ -6,6 +6,11 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: process.env.VITE_BASE || "/",
   plugins: [react()],
+  // Workers are module workers; the heap worker picks its wasm build with a
+  // dynamic import (feat-095), which needs code splitting, i.e. ES output.
+  worker: {
+    format: "es",
+  },
   server: {
     host: true,
     port: 5173,

@@ -114,6 +114,9 @@ Inspect `harness/e2e-results.json` for per-feature pass/fail detail.
 - The parsing logic is pure Rust in `src/parser.rs` (no `wasm-bindgen`) so it is
   unit-testable with `cargo test` on the host target; `src/lib.rs` only holds the
   wasm bindings. Add parser tests in `parser.rs`.
+- `web/src/wasm-heap64/` (64-bit heap analyzer, `pnpm run wasm:heap64`, needs
+  nightly + rust-src) is optional: the page loads it through `import.meta.glob`
+  and falls back to the 32-bit build when it is missing. Not part of `./init.sh`.
 - The workspace's `default-members` is only the root package on purpose:
   `wasm-pack build` at the root builds the default members and would bindgen
   the heap artifact otherwise. Always run cargo tests with `--workspace`.

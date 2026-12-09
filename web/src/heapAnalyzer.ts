@@ -7,6 +7,7 @@
  * instead of failing the allocation, S1) is reported as `HeapWorkerCrashed`.
  */
 
+import { supportsMemory64, type HeapEngine } from "./heapEngine";
 import type { HeapPhase, HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
 import type {
   HeapAnalysis,
@@ -49,7 +50,16 @@ export class HeapWorkerCrashed extends Error {
   }
 }
 
+/** Whether this build ships the 64-bit heap analyzer (feat-095). */
+export const HEAP_WASM64_AVAILABLE = Object.keys(import.meta.glob("./wasm-heap64/jblock_heap.js")).length > 0;
+
+/** The 64-bit engine can run here: built in and supported by the browser. */
+export function canUseWasm64(): boolean {
+  return HEAP_WASM64_AVAILABLE && supportsMemory64();
+}
+
 let worker: Worker | null = null;
+let workerEngine: HeapEngine | null = null;
 let nextId = 1;
 const pending = new Map<number, Pending>();
 
@@ -82,7 +92,10 @@ function getWorker(): Worker {
     event.preventDefault();
     rejectAll(new HeapWorkerCrashed(event.message || ""));
     w.terminate();
-    if (worker === w) worker = null;
+    if (worker === w) {
+      worker = null;
+      workerEngine = null;
+    }
   };
   worker = w;
   return w;
@@ -105,9 +118,14 @@ function call(
   });
 }
 
-/** Stream and summarize one heap dump (plain or gzip). */
-export async function openHeapDump(file: File, onProgress: HeapProgress): Promise<HeapSummary> {
-  return (await call({ type: "open", file }, onProgress)) as HeapSummary;
+/** Stream and summarize one heap dump (plain or gzip) with the given engine. */
+export async function openHeapDump(file: File, engine: HeapEngine, onProgress: HeapProgress): Promise<HeapSummary> {
+  if (workerEngine !== engine) {
+    // A worker holds one wasm instance; a fresh one also releases the old memory.
+    cancelHeap();
+    workerEngine = engine;
+  }
+  return (await call({ type: "open", file, engine }, onProgress)) as HeapSummary;
 }
 
 export async function heapHistogram(query: HistogramQuery): Promise<HistogramPage> {
@@ -135,6 +153,7 @@ export async function heapPath(index: number): Promise<PathStep[] | null> {
 
 /** Stop any running analysis and free the worker's memory. */
 export function cancelHeap(): void {
+  workerEngine = null;
   if (!worker) return;
   worker.terminate();
   worker = null;

@@ -16,12 +16,15 @@ import type { GcReport, GroupingMode } from "./gcTypes";
 import GitHubLink from "./GitHubLink";
 import {
   analyzeHeap,
+  canUseWasm64,
   cancelHeap,
+  HEAP_WASM64_AVAILABLE,
   HeapCancelled,
   HeapWorkerCrashed,
   openHeapDump,
   type HeapPhase,
 } from "./heapAnalyzer";
+import { chooseHeapEngine, suggestWasm64, supportsMemory64, WASM64_BUDGET, type HeapEngine } from "./heapEngine";
 import { formatBytes } from "./heapFormat";
 import HeapResults from "./HeapResults";
 import type { HeapAnalysis, HeapSummary } from "./heapTypes";
@@ -82,6 +85,9 @@ export default function App() {
   const [heapName, setHeapName] = useState("");
   const [heapProgress, setHeapProgress] = useState<{ done: number; total: number; phase: HeapPhase } | null>(null);
   const [heapAnalysis, setHeapAnalysis] = useState<HeapAnalysis | null>(null);
+  // feat-095: the file stays around so it can be re-read with the 64-bit engine.
+  const [heapFile, setHeapFile] = useState<FileLike | null>(null);
+  const [heapEngine, setHeapEngine] = useState<HeapEngine>("wasm32");
   const [heapAnalysisError, setHeapAnalysisError] = useState<string | null>(null);
   const [heapNotOpened, setHeapNotOpened] = useState<string[]>([]);
 
@@ -237,27 +243,39 @@ export default function App() {
     setSkippedNames([]);
   }, []);
 
-  /** Stream one heap dump through the heap worker (feat-090). */
+  /** Stream one heap dump through the heap worker (feat-090), then analyze it (feat-094). */
   const runHeap = useCallback(
-    async (file: FileLike, notOpened: string[]) => {
+    async (file: FileLike, notOpened: string[], force: HeapEngine | null = null) => {
       const real = asFile(file);
       if (!real) return;
       setError(null);
       // Opening replaces the worker's session, so the old summary goes too.
       clearHeap();
+      // `?heapEngine=wasm32|wasm64` forces an engine (tests); else pick by size (feat-095).
+      const param = new URLSearchParams(window.location.search).get("heapEngine");
+      const head = new Uint8Array(await real.slice(0, 2).arrayBuffer());
+      const engine = chooseHeapEngine({
+        fileSize: real.size,
+        gzip: head[0] === 0x1f && head[1] === 0x8b,
+        memory64: supportsMemory64(),
+        available64: HEAP_WASM64_AVAILABLE,
+        force: force ?? (param === "wasm32" || param === "wasm64" ? param : null),
+      });
+      setHeapFile(file);
+      setHeapEngine(engine);
       setHeapProgress({ done: 0, total: real.size, phase: "summary" });
       setBusyPhase("heap");
       try {
         let summary: HeapSummary;
         try {
-          summary = await openHeapDump(real, onHeapProgress);
+          summary = await openHeapDump(real, engine, onHeapProgress);
         } catch (e) {
           if (!heapFailure(e)) setError(t("heap.failed", { error: e instanceof Error ? e.message : String(e) }));
           return;
         }
-        // `?heapBudget=<bytes>` lowers the budget (tests of the degrade path).
+        // `?heapBudget=<bytes>` lowers the 32-bit budget (tests of the degrade / 64-bit paths).
         const override = Number(new URLSearchParams(window.location.search).get("heapBudget"));
-        if (override > 0 && override < summary.budget) summary = { ...summary, budget: override };
+        if (engine === "wasm32" && override > 0 && override < summary.budget) summary = { ...summary, budget: override };
         setHeapSummary(summary);
         setHeapName(displayName(file));
         setHeapNotOpened(notOpened);
@@ -795,6 +813,19 @@ export default function App() {
           analysisError={heapAnalysisError}
           onReanalyze={(keep) => void reanalyzeHeap(keep)}
           busy={busy}
+          engine={heapEngine}
+          onUseWasm64={
+            heapFile &&
+            suggestWasm64({
+              engine: heapEngine,
+              peak: heapSummary.estimate.peak_bytes,
+              budget: heapSummary.budget,
+              budget64: WASM64_BUDGET,
+              can64: canUseWasm64(),
+            })
+              ? () => void runHeap(heapFile, heapNotOpened, "wasm64")
+              : undefined
+          }
         />
       )}
 

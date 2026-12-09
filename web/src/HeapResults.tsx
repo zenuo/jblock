@@ -28,6 +28,10 @@ interface Props {
   /** Re-run the dominator tree with another unreachable-objects setting. */
   onReanalyze?: (keepUnreachable: boolean) => void;
   busy?: boolean;
+  /** Which analyzer build ran (feat-095). */
+  engine?: "wasm32" | "wasm64";
+  /** Offered when the 32-bit engine is too small but the 64-bit one fits. */
+  onUseWasm64?: () => void;
 }
 
 /** Where the jblock CLI can be downloaded (feat-096). */
@@ -36,7 +40,7 @@ export const CLI_RELEASES_URL = "https://github.com/zenuo/jblock/releases";
 const PAGE_SIZE = 50;
 const VERSION_LABEL: Record<HeapSummary["version"], string> = { v101: "1.0.1", v102: "1.0.2", v103: "1.0.3 (Android)" };
 
-function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy }: Props) {
+function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy, onUseWasm64 }: Props) {
   const { t } = useI18n();
   if (analysis) {
     return (
@@ -67,9 +71,15 @@ function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy }:
     return (
       <p className="heap-warning" data-testid="heap-too-large">
         {t("heap.analysis.tooLarge", { need: formatBytes(summary.estimate.peak_bytes), budget: formatBytes(summary.budget) })}{" "}
-        <a href={CLI_RELEASES_URL} target="_blank" rel="noreferrer">
-          {t("heap.analysis.cli")}
-        </a>
+        {onUseWasm64 ? (
+          <button type="button" className="btn heap-engine-btn" data-testid="heap-use-wasm64" disabled={busy} onClick={onUseWasm64}>
+            {t("heap.engine.useWasm64")}
+          </button>
+        ) : (
+          <a href={CLI_RELEASES_URL} target="_blank" rel="noreferrer" data-testid="heap-cli-link">
+            {t("heap.analysis.cli")}
+          </a>
+        )}
       </p>
     );
   }
@@ -107,6 +117,7 @@ function Overview(props: Props) {
         : t("heap.facts.compressedGzip", { size: formatBytes(c.compressed_bytes) }),
     ]);
   }
+  facts.push(["heap.facts.engine", t(props.engine === "wasm64" ? "heap.engine.wasm64" : "heap.engine.wasm32")]);
   facts.push([
     "heap.facts.layout",
     t("heap.facts.layoutValue", {

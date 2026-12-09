@@ -1,9 +1,10 @@
 /** Message protocol between the main thread and `heap.worker.ts` (feat-090). */
 
+import type { HeapEngine } from "./heapEngine";
 import type { HistogramQuery, RetainedQuery } from "./heapTypes";
 
 export type HeapWorkerRequest =
-  | { id: number; type: "open"; file: File }
+  | { id: number; type: "open"; file: File; engine: HeapEngine }
   | { id: number; type: "histogram"; query: HistogramQuery }
   | { id: number; type: "analyze"; keepUnreachable: boolean }
   | { id: number; type: "dominators"; parent: number | null; offset: number; limit: number }

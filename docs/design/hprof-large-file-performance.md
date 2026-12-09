@@ -190,6 +190,7 @@ crates/jblock-heap/
 ### M3：wasm64 产物（S1 通过时才做）
 
 - 第二个构建产物、运行时检测、按预估峰值选择加载哪个包；所有手写操作 `memory.buffer` 的代码统一用 `Number()` 转换指针（memory64 下指针是 BigInt）。
+- **实现（feat-095）**：`scripts/build-heap-wasm64.sh`（nightly + `-Zbuild-std`，复用 wasm-pack 缓存的同版本 wasm-bindgen CLI）→ `web/src/wasm-heap64/`，CI 中为可选步骤（失败不阻塞）。没有手写的 `memory.buffer` 代码：wasm-bindgen 生成的胶水在 memory64 下自行处理指针，Node 26 与 Chrome / Firefox 实测结果与 wasm32 一致。由于会话状态在某个模块的内存里，引擎在摘要扫描**之前**按文件大小选择（解压后估算超过 2 GiB 且浏览器支持 Memory64 → wasm64）；若选了 wasm32 但摘要后的预估超出 3 GiB 预算而 64 位能放下，页面提供"改用 64 位引擎分析"（重新读取文件）。Worker 输出格式改为 ES（动态 import 需要代码分割）。实测 2.6 GB / 4900 万对象全流程：Chrome wasm32 12.0 s、wasm64 12.5 s，Firefox wasm64 20.1 s。
 
 ### M4：按需优化（只有 M2 数据显示有需要才做）
 

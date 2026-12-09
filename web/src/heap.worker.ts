@@ -8,8 +8,13 @@
  * which also frees all wasm memory (it never shrinks otherwise).
  */
 
-import init, { HeapSession } from "./wasm-heap/jblock_heap";
+import type { HeapSession } from "./wasm-heap/jblock_heap";
+import type { HeapEngine } from "./heapEngine";
 import type { HeapPhase, HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
+
+/** The two builds export the same API (feat-095); the 64-bit one is optional at build time. */
+type HeapModule = typeof import("./wasm-heap/jblock_heap");
+const WASM64 = import.meta.glob<HeapModule>("./wasm-heap64/jblock_heap.js");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const workerScope = self as any;
@@ -17,8 +22,20 @@ const workerScope = self as any;
 // Worker-only API; the app tsconfig uses the DOM lib, which does not declare it.
 declare const FileReaderSync: { new (): { readAsArrayBuffer(blob: Blob): ArrayBuffer } };
 
-let ready: Promise<unknown> | null = null;
+/** One engine per worker: the main thread starts a new worker to switch. */
+let engine: Promise<HeapModule> | null = null;
 let session: HeapSession | null = null;
+
+function load(kind: HeapEngine): Promise<HeapModule> {
+  engine ??= (async () => {
+    const loader = kind === "wasm64" ? WASM64["./wasm-heap64/jblock_heap.js"] : undefined;
+    if (kind === "wasm64" && !loader) throw new Error("the 64-bit heap analyzer is not part of this build");
+    const mod = loader ? await loader() : await import("./wasm-heap/jblock_heap");
+    await mod.default();
+    return mod;
+  })();
+  return engine;
+}
 
 /** Progress messages at most this often (design budget: ≤ 250 ms apart). */
 const PROGRESS_MS = 100;
@@ -65,14 +82,13 @@ workerScope.onmessage = (event: MessageEvent<HeapWorkerRequest>) => {
   const msg = event.data;
   void (async () => {
     try {
-      ready ??= init();
-      await ready;
+      const mod = await load(msg.type === "open" ? msg.engine : "wasm32");
       currentId = msg.id;
       switch (msg.type) {
         case "open": {
           session?.free();
           session = null;
-          session = HeapSession.open(sourceFor(msg.file));
+          session = mod.HeapSession.open(sourceFor(msg.file));
           reply({ id: msg.id, type: "ok", result: session.summary() });
           break;
         }

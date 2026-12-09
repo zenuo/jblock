@@ -60,6 +60,14 @@ jobs:
       - name: Build WASM
         run: pnpm -C web run wasm
 
+      # feat-095: 64-bit heap analyzer (nightly, tier-3 target). Optional: without
+      # it the site still works and uses the 32-bit analyzer only.
+      - name: Build wasm64 heap analyzer (optional)
+        continue-on-error: true
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          ./scripts/build-heap-wasm64.sh
+
       - name: Lint
         run: pnpm -C web run lint
 

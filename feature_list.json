@@ -1262,12 +1262,12 @@
         "feat-084",
         "feat-093"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Feature detection + fallback to wasm32",
         "Pointer handling via Number() in hand-written memory code"
       ],
-      "evidence": ""
+      "evidence": "scripts/build-heap-wasm64.sh (nightly rustc 1.102 + -Zbuild-std, wasm-bindgen CLI matched to Cargo.lock from the wasm-pack cache) → web/src/wasm-heap64 (583 KB, gitignored; pnpm run wasm:heap64; optional CI step with continue-on-error). heapEngine.ts: Memory64 probe (WebAssembly.validate of a 13-byte module), chooseHeapEngine (estimated uncompressed size > 2 GiB, gzip ×4, Memory64 + artifact present, ?heapEngine= test override), suggestWasm64; heap.worker loads the build via dynamic import / import.meta.glob (missing artifact → 32-bit only), one engine per worker (switch = new worker, frees memory); Vite worker.format = es. UI: analyzer fact (32-bit up to 3 GB / 64-bit up to 12 GB), 'Analyze with the 64-bit engine' button when the wasm32 estimate exceeds 3 GiB but fits 12 GiB; 4 strings × 8 locales. No hand-written memory.buffer code: the generated glue handles memory64 pointers (Node 26: identical results to wasm32). Tests: scripts/test-heap-engine.mjs. Browser: Chrome 157 — default 32-bit, forced 64-bit (same dominator top / path), lowered 32-bit budget → switch button → 64-bit analysis, thread-dump + GC samples still render, 2.6 GB corpus auto-picks 64-bit: 12.5 s (wasm32: 12.0 s); Firefox 158 — same checks pass, 2.6 GB corpus 20.1 s; no page errors."
     },
     {
       "id": "feat-096",

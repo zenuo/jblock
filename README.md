@@ -91,6 +91,7 @@ pnpm run dev        # 先用 wasm-pack 构建 WASM（dev 模式），再启动 V
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm run wasm` | release 模式构建 WASM 到 `web/src/wasm/`（`wasm:core`）与 `web/src/wasm-heap/`（`wasm:heap`） |
+| `pnpm run wasm:heap64` | 可选：64 位堆分析引擎（Memory64，需要 nightly：`rustup toolchain install nightly --profile minimal --component rust-src`）到 `web/src/wasm-heap64/`；大 dump 在支持的浏览器中自动使用，分析内存上限从 3 GB 提到 12 GB |
 | `pnpm run wasm:dev` | dev 模式构建 WASM（更快，未优化） |
 | `pnpm run dev` | 构建 WASM 并启动 Vite 开发服务器 |
 | `pnpm run build` | 构建 WASM + 类型检查 + 生产打包到 `web/dist/` |

@@ -9,6 +9,8 @@ dist
 src/wasm
 # heap analyzer wasm (crates/jblock-heap, feat-085)
 src/wasm-heap
+# optional 64-bit heap analyzer (scripts/build-heap-wasm64.sh, feat-095)
+src/wasm-heap64
 
 # logs
 *.log

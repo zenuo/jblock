@@ -2049,6 +2049,22 @@ FEATURE_CHECKS["feat-094"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-095"] = {
+  cargo: [],
+  static: [
+    nodeScriptCheck("scripts/test-heap-engine.mjs", "engine choice + Memory64 probe tests"),
+    () => ({
+      ok:
+        containsAll("scripts/build-heap-wasm64.sh", ["wasm64-unknown-unknown", "-Zbuild-std", "web/src/wasm-heap64"]) &&
+        contains("web/src/heap.worker.ts", 'import.meta.glob<HeapModule>("./wasm-heap64/jblock_heap.js")') &&
+        containsAll("web/src/App.tsx", ["chooseHeapEngine(", "suggestWasm64("]) &&
+        contains("web/vite.config.ts", 'format: "es"') &&
+        contains(".github/workflows/ci.yml", "Build wasm64 heap analyzer (optional)"),
+      detail: "optional wasm64 artifact, runtime choice by size + Memory64, 64-bit switch, CI optional step",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,
