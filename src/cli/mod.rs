@@ -5,6 +5,7 @@
 
 mod findings;
 mod gc;
+mod heap;
 mod input;
 mod render;
 
@@ -102,6 +103,22 @@ pub fn run_with_writers<W: Write, E: Write>(
             "error: --clipboard cannot be combined with file arguments"
         );
         return CliExit::Usage;
+    }
+
+    // HPROF heap dumps are binary and streamed from disk, never read as text (feat-088).
+    if !opts.clipboard && !opts.files.is_empty() {
+        let hprof: Vec<bool> = opts
+            .files
+            .iter()
+            .map(|p| p.as_os_str() != "-" && heap::is_hprof_file(p).unwrap_or(false))
+            .collect();
+        if hprof.iter().any(|&h| h) {
+            if !hprof.iter().all(|&h| h) {
+                let _ = writeln!(err, "error: HPROF heap dumps cannot be combined with thread dumps or GC logs");
+                return CliExit::Usage;
+            }
+            return heap::run_heap(opts, out, err);
+        }
     }
 
     let sources = match read_inputs(opts) {
@@ -517,5 +534,77 @@ mod tests {
         let mut err = Cursor::new(Vec::new());
         let code = run_with_writers(&opts, &mut out, &mut err);
         assert_eq!(code, CliExit::Usage);
+    }
+
+    /// Decompress a heap fixture to a temp file (optionally truncated to `keep` bytes).
+    fn hprof_temp(name: &str, keep: Option<usize>) -> PathBuf {
+        use std::io::Read;
+        let gz = std::fs::read(fixture(&format!("heap/{name}.hprof.gz"))).unwrap();
+        let mut data = Vec::new();
+        flate2::read::MultiGzDecoder::new(&gz[..]).read_to_end(&mut data).unwrap();
+        if let Some(k) = keep {
+            data.truncate(k);
+        }
+        let path = std::env::temp_dir().join(format!("jblock-cli-{}-{name}-{}.hprof", std::process::id(), keep.unwrap_or(0)));
+        std::fs::write(&path, &data).unwrap();
+        path
+    }
+
+    fn run_paths(files: Vec<PathBuf>, opts: CliOptions) -> (CliExit, String, String) {
+        let opts = CliOptions { files, color: ColorMode::Never, ..opts };
+        let mut out = Cursor::new(Vec::new());
+        let mut err = Cursor::new(Vec::new());
+        let code = run_with_writers(&opts, &mut out, &mut err);
+        (code, String::from_utf8(out.into_inner()).unwrap(), String::from_utf8(err.into_inner()).unwrap())
+    }
+
+    #[test]
+    fn cli_heap_text_report() {
+        let path = hprof_temp("jdk21-live", None);
+        let (code, out, err) = run_paths(vec![path.clone()], CliOptions::default());
+        assert_eq!(code, CliExit::Ok, "{err}");
+        assert!(out.starts_with("HEAP DUMP  "), "{out}");
+        assert!(out.contains("HPROF 1.0.2 · 8-byte ids · dumped 2026-12-09"), "{out}");
+        assert!(out.contains("SUMMARY") && out.contains("compressed oops (inferred) · 12 B headers"), "{out}");
+        assert!(out.contains("CLASS HISTOGRAM  top 20 of 261 by shallow size"), "{out}");
+        assert!(out.contains("long[]") && out.contains("HeapWorkload$Node"), "{out}");
+        assert!(out.contains("LARGEST ARRAYS  top 10"), "{out}");
+        assert!(out.contains("       100,000      781 KB  long[]"), "{out}");
+        assert!(out.contains("THREADS  11") && out.contains("at HeapWorkload.main(HeapWorkload.java:"), "{out}");
+        // Section and limit flags.
+        let (_, out, _) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Histogram], limit: Some(3), ..CliOptions::default() });
+        assert!(out.contains("top 3 of 261") && !out.contains("SUMMARY") && !out.contains("THREADS"), "{out}");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cli_heap_json_and_truncation() {
+        let path = hprof_temp("jdk8-live", None);
+        let (code, out, _) = run_paths(vec![path.clone()], CliOptions { output: OutputFormat::Json, ..CliOptions::default() });
+        assert_eq!(code, CliExit::Ok);
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["version"], "v102");
+        assert_eq!(v["complete"], true);
+        assert!(v["totals"]["objects"].as_u64().unwrap() > 20_000, "{}", v["totals"]);
+        assert_eq!(v["histogram"][0]["kind"].as_str().map(|k| ["instance", "object-array", "primitive-array", "class"].contains(&k)), Some(true));
+        std::fs::remove_file(path).unwrap();
+
+        let cut = hprof_temp("jdk8-live", Some(2_000_000));
+        let (code, out, err) = run_paths(vec![cut.clone()], CliOptions::default());
+        assert_eq!(code, CliExit::Problems);
+        assert!(err.contains("is truncated at byte"), "{err}");
+        assert!(out.contains("truncated at byte") && out.contains("CLASS HISTOGRAM"), "{out}");
+        std::fs::remove_file(cut).unwrap();
+    }
+
+    #[test]
+    fn cli_heap_rejects_mixed_inputs() {
+        let path = hprof_temp("jdk21-all", None);
+        let (code, _, err) = run_paths(vec![path.clone(), fixture("deadlock_real_jstack.txt")], CliOptions::default());
+        assert_eq!(code, CliExit::Usage);
+        assert!(err.contains("cannot be combined"), "{err}");
+        let (code, out, _) = run_paths(vec![path.clone()], CliOptions { quiet: true, ..CliOptions::default() });
+        assert_eq!((code, out.as_str()), (CliExit::Ok, ""));
+        std::fs::remove_file(path).unwrap();
     }
 }

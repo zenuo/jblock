@@ -243,6 +243,7 @@ dependencies = [
  "clap",
  "console_error_panic_hook",
  "flate2",
+ "jblock-heap",
  "regex",
  "serde",
  "serde-wasm-bindgen",

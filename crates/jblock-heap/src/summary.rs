@@ -1,0 +1,479 @@
+//! Streaming heap summary (feat-088, M1): one pass, no object id map.
+//!
+//! Produces the class histogram (count + estimated shallow size), the largest
+//! arrays, GC root counts and per-thread stacks. Memory is proportional to the
+//! number of classes and UTF8 records, never to the number of objects.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+
+use crate::hprof::{
+    BasicType, ClassDump, GcRoot, Header, IdSlice, Instance, ObjArray, PrimArray, RootKind, ScanOutcome,
+    StackFrame, Truncation, Version, Visitor,
+};
+use crate::symbols::{FrameInfo, Symbols};
+use crate::util::{FastMap, SerialMap};
+
+/// Object layout assumptions for shallow sizes (U3: user-visible numbers).
+///
+/// HPROF does not record header sizes or whether references were compressed,
+/// so they are inferred: with 8-byte ids, a heap whose object addresses span
+/// less than 32 GiB is assumed to use compressed oops and compressed class
+/// pointers (the HotSpot defaults below 32 GiB of heap).
+///
+/// Known blind spots (shared with Eclipse MAT): fields the VM injects into a
+/// few JDK classes (`ClassLoader`, `Module`, `MemberName`, …) and `@Contended`
+/// padding (JDK 8 `Thread`: 120 B here vs 376 B in the VM) are not in the
+/// dump, so those instances come out smaller; `java.lang.Class` mirror sizes
+/// are a floor and array-class mirrors are not dumped at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SizeModel {
+    pub compressed_oops: bool,
+    /// `false` when forced by [`SummaryOptions::compressed_oops`].
+    pub inferred: bool,
+    pub object_header: u32,
+    pub array_header: u32,
+    pub reference: u32,
+    pub alignment: u32,
+}
+
+impl SizeModel {
+    const BIT32: Self = Self { compressed_oops: false, inferred: true, object_header: 8, array_header: 12, reference: 4, alignment: 8 };
+    const COMPRESSED: Self = Self { compressed_oops: true, inferred: true, object_header: 12, array_header: 16, reference: 4, alignment: 8 };
+    const WIDE: Self = Self { compressed_oops: false, inferred: true, object_header: 16, array_header: 24, reference: 8, alignment: 8 };
+
+    /// The two models a dump with `id_size` can use: `[compressed, wide]`
+    /// (both the 32-bit model for 4-byte ids).
+    fn candidates(id_size: u32) -> [Self; 2] {
+        if id_size == 4 {
+            [Self::BIT32, Self::BIT32]
+        } else {
+            [Self::COMPRESSED, Self::WIDE]
+        }
+    }
+
+    pub fn infer(id_size: u32, min_id: u64, max_id: u64, forced: Option<bool>) -> Self {
+        let [compressed, wide] = Self::candidates(id_size);
+        if id_size == 4 {
+            return Self { inferred: forced.is_none(), ..compressed };
+        }
+        let use_compressed = forced.unwrap_or(max_id.saturating_sub(min_id) < 32 << 30);
+        Self { inferred: forced.is_none(), ..if use_compressed { compressed } else { wide } }
+    }
+
+    fn align(&self, n: u64) -> u64 {
+        let a = self.alignment as u64;
+        n.div_ceil(a) * a
+    }
+
+    /// Shallow size of an instance whose fields (whole hierarchy) take `field_bytes`.
+    pub fn instance(&self, field_bytes: u64) -> u64 {
+        self.align(self.object_header as u64 + field_bytes)
+    }
+
+    pub fn array(&self, len: u32, elem: BasicType) -> u64 {
+        self.align(self.array_header as u64 + len as u64 * self.elem_bytes(elem) as u64)
+    }
+
+    pub fn elem_bytes(&self, elem: BasicType) -> u32 {
+        if elem == BasicType::Object {
+            self.reference
+        } else {
+            elem.size(8)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SummaryOptions {
+    /// Rows kept in [`HeapSummary::largest_arrays`].
+    pub top_arrays: usize,
+    /// Override the compressed-oops inference.
+    pub compressed_oops: Option<bool>,
+}
+
+impl Default for SummaryOptions {
+    fn default() -> Self {
+        Self { top_arrays: 25, compressed_oops: None }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RowKind {
+    Instance,
+    ObjectArray,
+    PrimitiveArray,
+    /// `java.lang.Class` mirrors (one per CLASS_DUMP record).
+    Class,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct HistogramRow {
+    pub class_name: String,
+    /// Class object id (0 for primitive arrays, which have no class record).
+    pub class_id: u64,
+    pub kind: RowKind,
+    pub count: u64,
+    pub shallow_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ArrayInfo {
+    pub object_id: u64,
+    pub class_name: String,
+    pub length: u32,
+    pub shallow_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RootCount {
+    pub kind: RootKind,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ThreadInfo {
+    pub serial: u32,
+    pub object_id: u64,
+    pub frames: Vec<FrameInfo>,
+    /// Java-frame GC roots (local variables / operands) of this thread.
+    pub local_roots: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Totals {
+    pub objects: u64,
+    pub instances: u64,
+    pub object_arrays: u64,
+    pub primitive_arrays: u64,
+    pub classes: u64,
+    pub shallow_bytes: u64,
+    pub gc_roots: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HeapSummary {
+    pub version: Version,
+    pub id_size: u32,
+    pub timestamp_ms: u64,
+    pub file_bytes: u64,
+    pub complete: bool,
+    pub truncated: Option<Truncation>,
+    pub error: Option<String>,
+    pub unknown_records: u64,
+    pub size_model: SizeModel,
+    pub totals: Totals,
+    /// Sorted by shallow size, descending.
+    pub histogram: Vec<HistogramRow>,
+    pub largest_arrays: Vec<ArrayInfo>,
+    pub roots: Vec<RootCount>,
+    pub threads: Vec<ThreadInfo>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Shape {
+    super_id: u64,
+    refs: u32,
+    prim_bytes: u32,
+    static_refs: u32,
+    static_prim_bytes: u32,
+}
+
+/// Array totals: count + exact aligned shallow sums under both size models.
+#[derive(Default, Clone, Copy)]
+struct ArrayTotals {
+    count: u64,
+    shallow: [u64; 2],
+}
+
+impl ArrayTotals {
+    fn add(&mut self, models: &[SizeModel; 2], len: u32, elem: BasicType) {
+        self.count += 1;
+        self.shallow[0] += models[0].array(len, elem);
+        self.shallow[1] += models[1].array(len, elem);
+    }
+}
+
+/// Visitor that builds a [`HeapSummary`].
+pub struct SummaryBuilder {
+    opts: SummaryOptions,
+    header: Option<Header>,
+    models: [SizeModel; 2],
+    pub symbols: Symbols,
+    shapes: FastMap<Shape>,
+    instances: FastMap<u64>,
+    obj_arrays: FastMap<ArrayTotals>,
+    prim_arrays: [ArrayTotals; 12],
+    /// Largest arrays, kept separately per kind: within a kind the ranking does
+    /// not depend on the (not yet known) size model.
+    top_obj: BinaryHeap<Reverse<(u32, u64, u64)>>,
+    top_prim: BinaryHeap<Reverse<(u64, u64, u8, u32)>>,
+    roots: BTreeMap<RootKind, u64>,
+    thread_objects: Vec<(u32, u64, u32)>,
+    local_roots: SerialMap<u64>,
+    min_id: u64,
+    max_id: u64,
+}
+
+impl SummaryBuilder {
+    pub fn new(opts: SummaryOptions) -> Self {
+        Self {
+            opts,
+            header: None,
+            models: SizeModel::candidates(8),
+            symbols: Symbols::default(),
+            shapes: FastMap::default(),
+            instances: FastMap::default(),
+            obj_arrays: FastMap::default(),
+            prim_arrays: [ArrayTotals::default(); 12],
+            top_obj: BinaryHeap::new(),
+            top_prim: BinaryHeap::new(),
+            roots: BTreeMap::new(),
+            thread_objects: Vec::new(),
+            local_roots: SerialMap::default(),
+            min_id: u64::MAX,
+            max_id: 0,
+        }
+    }
+
+    #[inline]
+    fn see(&mut self, id: u64) {
+        self.min_id = self.min_id.min(id);
+        self.max_id = self.max_id.max(id);
+    }
+
+    fn push_top<T: Ord>(heap: &mut BinaryHeap<Reverse<T>>, cap: usize, item: T) {
+        if cap == 0 {
+            return;
+        }
+        if heap.len() < cap {
+            heap.push(Reverse(item));
+        } else if heap.peek().is_some_and(|Reverse(min)| item > *min) {
+            heap.pop();
+            heap.push(Reverse(item));
+        }
+    }
+
+    /// Field bytes of one instance of `class_id` (whole hierarchy) under `m`.
+    fn field_bytes(&self, class_id: u64, m: &SizeModel, memo: &mut FastMap<u64>) -> u64 {
+        if let Some(&b) = memo.get(&class_id) {
+            return b;
+        }
+        let mut total = 0u64;
+        let mut c = class_id;
+        // Bounded walk: a corrupt super chain must not loop forever.
+        for _ in 0..1024 {
+            let Some(s) = self.shapes.get(&c) else { break };
+            total += s.refs as u64 * m.reference as u64 + s.prim_bytes as u64;
+            if s.super_id == 0 {
+                break;
+            }
+            c = s.super_id;
+        }
+        memo.insert(class_id, total);
+        total
+    }
+
+    pub fn finish(self, outcome: &ScanOutcome) -> HeapSummary {
+        let header = self.header.or(outcome.header);
+        let id_size = header.map_or(8, |h| h.id_size);
+        let (min_id, max_id) = if self.min_id <= self.max_id { (self.min_id, self.max_id) } else { (0, 0) };
+        let m = SizeModel::infer(id_size, min_id, max_id, self.opts.compressed_oops);
+        let pick = usize::from(!m.compressed_oops && id_size == 8);
+        let mut memo = FastMap::default();
+        let mut histogram = Vec::new();
+        let mut totals = Totals::default();
+        let class_class = self.symbols.class_id_by_raw_name("java/lang/Class").unwrap_or(0);
+
+        for (&class_id, &count) in &self.instances {
+            if class_id == class_class {
+                // Primitive mirrors (int.class, …) are dumped as plain instances;
+                // they are counted in the java.lang.Class row below.
+                continue;
+            }
+            let shallow = count * m.instance(self.field_bytes(class_id, &m, &mut memo));
+            totals.instances += count;
+            totals.shallow_bytes += shallow;
+            histogram.push(HistogramRow {
+                class_name: self.symbols.class_name(class_id),
+                class_id,
+                kind: RowKind::Instance,
+                count,
+                shallow_bytes: shallow,
+            });
+        }
+        for (&class_id, t) in &self.obj_arrays {
+            totals.object_arrays += t.count;
+            totals.shallow_bytes += t.shallow[pick];
+            histogram.push(HistogramRow {
+                class_name: self.symbols.class_name(class_id),
+                class_id,
+                kind: RowKind::ObjectArray,
+                count: t.count,
+                shallow_bytes: t.shallow[pick],
+            });
+        }
+        for ty in BasicType::PRIMITIVES {
+            let t = self.prim_arrays[ty as usize];
+            if t.count == 0 {
+                continue;
+            }
+            totals.primitive_arrays += t.count;
+            totals.shallow_bytes += t.shallow[pick];
+            histogram.push(HistogramRow {
+                class_name: ty.array_name().to_string(),
+                class_id: 0,
+                kind: RowKind::PrimitiveArray,
+                count: t.count,
+                shallow_bytes: t.shallow[pick],
+            });
+        }
+        let primitive_mirrors = self.instances.get(&class_class).copied().unwrap_or(0);
+        let classes = self.shapes.len() as u64 + primitive_mirrors;
+        if classes > 0 {
+            let mirror = m.instance(self.field_bytes(class_class, &m, &mut memo));
+            let statics: u64 = self
+                .shapes
+                .values()
+                .map(|s| s.static_refs as u64 * m.reference as u64 + s.static_prim_bytes as u64)
+                .sum();
+            // Mirrors also carry VM-injected fields HPROF does not list: a floor.
+            let shallow = classes * mirror + statics;
+            totals.classes = classes;
+            totals.shallow_bytes += shallow;
+            histogram.push(HistogramRow {
+                class_name: "java.lang.Class".into(),
+                class_id: class_class,
+                kind: RowKind::Class,
+                count: classes,
+                shallow_bytes: shallow,
+            });
+        }
+        histogram.sort_by(|a, b| b.shallow_bytes.cmp(&a.shallow_bytes).then_with(|| a.class_name.cmp(&b.class_name)));
+        totals.objects = totals.instances + totals.object_arrays + totals.primitive_arrays + totals.classes;
+        totals.gc_roots = self.roots.values().sum();
+
+        let mut largest_arrays: Vec<ArrayInfo> = self
+            .top_obj
+            .iter()
+            .map(|&Reverse((len, object_id, class_id))| ArrayInfo {
+                object_id,
+                class_name: self.symbols.class_name(class_id),
+                length: len,
+                shallow_bytes: m.array(len, BasicType::Object),
+            })
+            .chain(self.top_prim.iter().map(|&Reverse((_, object_id, ty, len))| {
+                let ty = BasicType::from_u8(ty).expect("stored from a valid type");
+                ArrayInfo { object_id, class_name: ty.array_name().to_string(), length: len, shallow_bytes: m.array(len, ty) }
+            }))
+            .collect();
+        largest_arrays.sort_by(|a, b| b.shallow_bytes.cmp(&a.shallow_bytes).then(a.object_id.cmp(&b.object_id)));
+        largest_arrays.truncate(self.opts.top_arrays);
+
+        let threads = self
+            .thread_objects
+            .iter()
+            .map(|&(serial, object_id, trace_serial)| ThreadInfo {
+                serial,
+                object_id,
+                frames: self
+                    .symbols
+                    .trace(trace_serial)
+                    .map(|(_, ids)| ids.iter().filter_map(|&f| self.symbols.frame(f)).collect())
+                    .unwrap_or_default(),
+                local_roots: self.local_roots.get(&serial).copied().unwrap_or(0),
+            })
+            .collect();
+
+        HeapSummary {
+            version: header.map_or(Version::V102, |h| h.version),
+            id_size,
+            timestamp_ms: header.map_or(0, |h| h.timestamp_ms),
+            file_bytes: outcome.bytes,
+            complete: outcome.complete,
+            truncated: outcome.truncated.clone(),
+            error: outcome.error.as_ref().map(|e| e.to_string()),
+            unknown_records: outcome.unknown_records,
+            size_model: m,
+            totals,
+            histogram,
+            largest_arrays,
+            roots: self.roots.into_iter().map(|(kind, count)| RootCount { kind, count }).collect(),
+            threads,
+        }
+    }
+}
+
+impl Visitor for SummaryBuilder {
+    fn header(&mut self, h: &Header) {
+        self.header = Some(*h);
+        self.models = SizeModel::candidates(h.id_size);
+    }
+
+    fn utf8(&mut self, id: u64, bytes: &[u8]) {
+        self.symbols.utf8(id, bytes);
+    }
+
+    fn load_class(&mut self, class_serial: u32, class_id: u64, stack_serial: u32, name_id: u64) {
+        self.symbols.load_class(class_serial, class_id, stack_serial, name_id);
+    }
+
+    fn stack_frame(&mut self, frame: &StackFrame) {
+        self.symbols.stack_frame(frame);
+    }
+
+    fn stack_trace(&mut self, serial: u32, thread_serial: u32, frames: IdSlice<'_>) {
+        self.symbols.stack_trace(serial, thread_serial, frames);
+    }
+
+    fn gc_root(&mut self, root: &GcRoot) {
+        *self.roots.entry(root.kind).or_default() += 1;
+        match root.kind {
+            RootKind::ThreadObject => self.thread_objects.push((root.thread_serial, root.object_id, root.extra)),
+            RootKind::JavaFrame => *self.local_roots.entry(root.thread_serial).or_default() += 1,
+            _ => {}
+        }
+    }
+
+    fn class_dump(&mut self, c: &ClassDump<'_>) {
+        let mut shape = Shape { super_id: c.super_id, ..Shape::default() };
+        for f in c.fields() {
+            match f.ty {
+                BasicType::Object => shape.refs += 1,
+                ty => shape.prim_bytes += ty.size(8),
+            }
+        }
+        for s in c.statics() {
+            match s.ty {
+                BasicType::Object => shape.static_refs += 1,
+                ty => shape.static_prim_bytes += ty.size(8),
+            }
+        }
+        self.shapes.insert(c.class_id, shape);
+    }
+
+    #[inline]
+    fn instance(&mut self, i: &Instance<'_>) {
+        self.see(i.id);
+        *self.instances.entry(i.class_id).or_default() += 1;
+    }
+
+    fn obj_array_start(&mut self, a: &ObjArray) {
+        self.see(a.id);
+        let models = self.models;
+        self.obj_arrays.entry(a.class_id).or_default().add(&models, a.len, BasicType::Object);
+        Self::push_top(&mut self.top_obj, self.opts.top_arrays, (a.len, a.id, a.class_id));
+    }
+
+    fn prim_array(&mut self, a: &PrimArray) {
+        self.see(a.id);
+        let models = self.models;
+        self.prim_arrays[a.elem as usize].add(&models, a.len, a.elem);
+        let bytes = a.len as u64 * a.elem.size(8) as u64;
+        Self::push_top(&mut self.top_prim, self.opts.top_arrays, (bytes, a.id, a.elem as u8, a.len));
+    }
+}
+
+#[cfg(test)]
+mod tests;

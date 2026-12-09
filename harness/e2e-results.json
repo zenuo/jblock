@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T13:45:13.151Z",
+  "generated_at": "2026-12-09T13:53:21.773Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 202,
+    "cargo_passed": 215,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -2892,13 +2892,73 @@
     {
       "id": "feat-088",
       "name": "Streaming heap summary + CLI output (M1)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:summary_matches_jvm_histogram_jdk21",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "passed as summary::tests::summary_matches_jvm_histogram_jdk21"
+        },
+        {
+          "name": "cargo:summary_matches_jvm_histogram_jdk8",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_matches_jvm_histogram_jdk8"
+        },
+        {
+          "name": "cargo:summary_class_row_includes_primitive_mirrors",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_class_row_includes_primitive_mirrors"
+        },
+        {
+          "name": "cargo:summary_largest_arrays_and_roots",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_largest_arrays_and_roots"
+        },
+        {
+          "name": "cargo:summary_threads_have_stacks",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_threads_have_stacks"
+        },
+        {
+          "name": "cargo:summary_size_model_inference",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_size_model_inference"
+        },
+        {
+          "name": "cargo:summary_forced_wide_model_changes_array_sizes",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_forced_wide_model_changes_array_sizes"
+        },
+        {
+          "name": "cargo:summary_of_truncated_dump_is_partial",
+          "ok": true,
+          "detail": "passed as summary::tests::summary_of_truncated_dump_is_partial"
+        },
+        {
+          "name": "cargo:cli_heap_text_report",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_text_report"
+        },
+        {
+          "name": "cargo:cli_heap_json_and_truncation",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_json_and_truncation"
+        },
+        {
+          "name": "cargo:cli_heap_rejects_mixed_inputs",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_rejects_mixed_inputs"
+        },
+        {
+          "name": "cargo:heap_cli_formatting_helpers",
+          "ok": true,
+          "detail": "passed as cli::heap::tests::heap_cli_formatting_helpers"
+        },
+        {
+          "name": "static:CLI help, cli-only heap dependency, README",
+          "ok": true,
+          "detail": "CLI help, cli-only heap dependency, README"
         }
       ]
     },

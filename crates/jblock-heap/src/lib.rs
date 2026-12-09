@@ -10,8 +10,11 @@
 
 pub mod hprof;
 pub mod source;
+pub mod summary;
+pub mod symbols;
 #[cfg(test)]
 mod testutil;
+pub mod util;
 #[cfg(target_family = "wasm")]
 mod wasm;
 

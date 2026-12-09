@@ -1888,6 +1888,32 @@ FEATURE_CHECKS["feat-087"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-088"] = {
+  cargo: [
+    "summary_matches_jvm_histogram_jdk21",
+    "summary_matches_jvm_histogram_jdk8",
+    "summary_class_row_includes_primitive_mirrors",
+    "summary_largest_arrays_and_roots",
+    "summary_threads_have_stacks",
+    "summary_size_model_inference",
+    "summary_forced_wide_model_changes_array_sizes",
+    "summary_of_truncated_dump_is_partial",
+    "cli_heap_text_report",
+    "cli_heap_json_and_truncation",
+    "cli_heap_rejects_mixed_inputs",
+    "heap_cli_formatting_helpers",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("src/bin/jblock.rs", ["HEAP DUMP SECTIONS", "FILE.hprof"]) &&
+        contains("Cargo.toml", '"dep:jblock-heap"') &&
+        contains("README.md", "HPROF 堆转储"),
+      detail: "CLI help, cli-only heap dependency, README",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

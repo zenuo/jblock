@@ -1157,13 +1157,13 @@
       "dependencies": [
         "feat-086"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Histogram counts match an independent reference for the fixtures",
         "Constant memory: no per-object allocation in the summary pass",
         "CLI detects HPROF by magic, text and JSON output, exit code semantics documented"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap: symbols.rs (UTF8 arena, class names, frames/traces), summary.rs (SummaryBuilder visitor: per-class counts, class shapes, array totals under both size models, top-N arrays, roots, thread stacks; SizeModel inference compressed oops when heap span < 32 GiB, overridable; primitive mirrors folded into java.lang.Class), util.rs (fast id hasher, Java class names). Tests vs the JVM's own GC.class_histogram: ≥95% rows exact (JDK 21) / ≥90% (JDK 8), all HeapWorkload classes exact, totals within 2%; known gaps documented (VM-injected fields, JDK 8 @Contended Thread padding, Class mirrors). CLI: HPROF detected by magic and streamed (16 MiB reads); sections summary/histogram/arrays/threads, -n, -v, -j, -q; truncated → warning + exit 1; mixing with text inputs → usage error. 2.6 GB / 49.4 M objects: 0.43 s, peak RSS 22.8 MB (/usr/bin/time -v)."
     },
     {
       "id": "feat-089",

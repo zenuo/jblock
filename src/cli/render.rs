@@ -57,6 +57,10 @@ pub enum Section {
     Pauses,
     /// GC logs: every event.
     Events,
+    /// Heap dumps: class histogram (feat-088).
+    Histogram,
+    /// Heap dumps: largest arrays.
+    Arrays,
 }
 
 impl Section {
@@ -82,6 +86,8 @@ impl Section {
             "causes" => Some(Self::Causes),
             "pauses" => Some(Self::Pauses),
             "events" => Some(Self::Events),
+            "histogram" => Some(Self::Histogram),
+            "arrays" => Some(Self::Arrays),
             "all" => None, // handled by caller as expand-all
             _ => None,
         }
@@ -97,6 +103,8 @@ impl Section {
             Self::Causes,
             Self::Pauses,
             Self::Events,
+            Self::Histogram,
+            Self::Arrays,
         ]
     }
 }
@@ -166,8 +174,8 @@ pub fn render_text(analysis: &Analysis, source: &str, opts: &CliOptions) -> Stri
             Section::Threads => {
                 out.push_str(&render_threads(analysis, opts, &style));
             }
-            // GC-only sections (rendered by `cli::gc`).
-            Section::Causes | Section::Pauses | Section::Events => {}
+            // GC-only sections (rendered by `cli::gc`) and heap-only ones (`cli::heap`).
+            Section::Causes | Section::Pauses | Section::Events | Section::Histogram | Section::Arrays => {}
         }
     }
     out

@@ -50,8 +50,8 @@ enum ColorArg {
 #[command(
     name = "jblock",
     version,
-    about = "Analyze Java thread dumps and GC logs (file, stdin pipe, or clipboard)",
-    after_help = "INPUT:\n  FILE(s)              thread dumps (multiple = series analysis) and/or GC logs\n                       (JDK 8 PrintGCDetails or JDK 9+ -Xlog:gc*; rotated segments are stitched)\n  stdin pipe           jstack $PID | jblock\n  -c / --clipboard     paste text from the OS clipboard\n                       (pbpaste, wl-paste, xclip/xsel, or PowerShell Get-Clipboard)\n\nGC SECTIONS:\n  findings, summary, causes, pauses (longest), events (all; -n limits)\n\nEXIT CODES:\n  0  clean or info-only\n  1  warning/critical findings or deadlocks\n  2  usage / I/O error\n  3  input is not a recognizable dump or GC log"
+    about = "Analyze Java thread dumps, GC logs and HPROF heap dumps (file, stdin pipe, or clipboard)",
+    after_help = "INPUT:\n  FILE(s)              thread dumps (multiple = series analysis) and/or GC logs\n                       (JDK 8 PrintGCDetails or JDK 9+ -Xlog:gc*; rotated segments are stitched)\n  stdin pipe           jstack $PID | jblock\n  -c / --clipboard     paste text from the OS clipboard\n                       (pbpaste, wl-paste, xclip/xsel, or PowerShell Get-Clipboard)\n  FILE.hprof           HPROF heap dump (jmap / jcmd GC.heap_dump), streamed from disk\n\nGC SECTIONS:\n  findings, summary, causes, pauses (longest), events (all; -n limits)\n\nHEAP DUMP SECTIONS:\n  summary, histogram, arrays, threads (-n limits rows, -v shows all frames)\n\nEXIT CODES:\n  0  clean or info-only\n  1  warning/critical findings or deadlocks; heap dump truncated or partly unreadable\n  2  usage / I/O error\n  3  input is not a recognizable dump, GC log or heap dump"
 )]
 struct Args {
     /// Thread dump / GC log file(s). Use `-` for stdin. Multiple dumps = series analysis.
@@ -82,7 +82,7 @@ struct Args {
     json: bool,
 
     /// Sections to show (repeatable): findings, summary, contention, deadlocks, threads,
-    /// causes, pauses, events, all.
+    /// causes, pauses, events, histogram, arrays, all.
     #[arg(short = 's', long = "section", value_name = "SECTION")]
     sections: Vec<String>,
 
@@ -94,7 +94,7 @@ struct Args {
     #[arg(long = "severity", value_name = "LEVEL")]
     severity: Option<String>,
 
-    /// Max rows in the thread table / GC causes, pauses and events.
+    /// Max rows in the thread table / GC causes, pauses and events / heap histogram and arrays.
     #[arg(short = 'n', long = "limit", value_name = "N")]
     limit: Option<usize>,
 
@@ -194,7 +194,7 @@ fn parse_sections(raw: &[String]) -> Result<Vec<Section>, String> {
             }
             None => {
                 return Err(format!(
-                    "invalid --section {s:?} (use findings|summary|contention|deadlocks|threads|causes|pauses|events|all)"
+                    "invalid --section {s:?} (use findings|summary|contention|deadlocks|threads|causes|pauses|events|histogram|arrays|all)"
                 ));
             }
         }

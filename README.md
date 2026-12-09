@@ -118,12 +118,15 @@ jstack <pid> | cargo run --features cli --bin jblock
 | 多文件（跨 dump） | `jblock t1.txt t2.txt` |
 | GC 日志（含滚动分片） | `jblock gc.log gc.log.0 gc.log.1` |
 | 混合（线程转储 + GC 日志） | `jblock catalina.out gc.log` |
+| HPROF 堆转储 | `jblock heap.hprof` |
 
 常用参数：`-j` / `--output json`、`-s/--section`、`--state`、`--severity`、`--hide-jvm`、`-v`、`-n/--limit`、`-q`、`--color`。
 
 GC 日志相关（文件和 stdin 均可直接读取 gzip 压缩内容）：`--kind auto|thread|gc`（默认按内容识别）、`--grouping auto|merge|split`、`--events`（JSON 附带逐事件数据）；`-s` 另有 `causes`、`pauses`（最长停顿）、`events`。
 
-退出码：`0` 干净或仅 info；`1` 有 warning/critical/死锁（含 GC 诊断）；`2` 用法/读入错误；`3` 无法识别为 dump 或 GC 日志。
+HPROF 堆转储（feat-088，按文件头 `JAVA PROFILE` 识别，从磁盘流式读取，内存占用与对象数无关；实测 2.6 GB / 4900 万对象 0.43 s、峰值 RSS 23 MB）：输出摘要、类直方图（数量与浅大小估算）、最大数组、GC Root 统计和线程栈；`-s` 另有 `histogram`、`arrays`，`-n` 限制行数，`-v` 显示完整栈。不能与文本输入混用。浅大小按对象头 / 压缩指针推断（规则见 `docs/design/hprof-large-file-performance.md`）。
+
+退出码：`0` 干净或仅 info；`1` 有 warning/critical/死锁（含 GC 诊断），或堆转储被截断 / 部分无法读取；`2` 用法/读入错误；`3` 无法识别为 dump、GC 日志或堆转储。
 
 > CLI 依赖可选 feature `cli`（`clap`；剪贴板通过 `pbpaste` / `wl-paste` / `xclip` / `xsel` / Windows PowerShell `Get-Clipboard`），默认不编进 WASM。
 

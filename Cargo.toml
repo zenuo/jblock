@@ -35,10 +35,12 @@ console_error_panic_hook = { version = "0.1", optional = true }
 clap = { version = "=4.5.41", features = ["derive"], optional = true }
 # CLI only: read gzip-compressed (rotated) logs (feat-082).
 flate2 = { version = "1", optional = true }
+# CLI only: HPROF heap dumps (feat-088); never linked into the thread-dump wasm.
+jblock-heap = { path = "crates/jblock-heap", optional = true }
 
 [features]
 default = ["console_error_panic_hook"]
-cli = ["dep:clap", "dep:flate2"]
+cli = ["dep:clap", "dep:flate2", "dep:jblock-heap"]
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
