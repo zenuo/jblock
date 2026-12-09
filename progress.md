@@ -2,7 +2,7 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-10
+**Last Updated:** 2026-12-10 (MAT comparison + alignment: commit 53d36e8)
 **Active Feature:** HPROF heap dump analysis — feat-083 … feat-096 all done (plan `docs/design/hprof-large-file-performance.md`)
 
 ### What's Done
@@ -20,7 +20,7 @@
 
 ### What's Next
 
-1. Optional local parity check with Eclipse MAT 1.17 (downloaded to ~/.cache/jblock-mat; running it was not permitted in this session).
+1. Decide the class-object shallow convention (MAT: static fields only; jblock: + java.lang.Class mirror) — the only remaining difference to MAT (design doc §5.6).
 2. Publish: push `main`, then tag `v0.1.0` to exercise the new release job (both outward-facing; not done).
 3. M4 only if real dumps need it: OPFS index cache, `.jbidx`, dominators in a separate worker, multi-worker scanning; OQL / object inspector / OOM correlation belong to a separate feature-layer design.
 
@@ -35,7 +35,7 @@
 
 ### Unresolved Risks
 
-- Dominator results are verified against an independent Cooper–Harvey–Kennedy implementation, brute-force retained sizes and exact workload assertions, but not yet against Eclipse MAT itself.
+- Eclipse MAT 1.17 comparison done locally (2026-12-10, design doc §5.6): identical dominator trees on both fixtures; MAT stays out of the repo gates (~/.cache/jblock-mat, re-run with scripts/compare-with-mat.py).
 - The release job has only been dry-run locally; the first real tag will be its first run. The CI wasm64 step needs nightly (continue-on-error).
 - Browser verification scripts live in /tmp/jblock-browser (puppeteer-core), not in the repo gates; large-corpus numbers come from local runs (~/.cache/jblock-heap-corpus, never committed).
 - Main JS bundle +68 kB vs before the heap work (heap UI + 8-locale catalog are not lazy-loaded).
