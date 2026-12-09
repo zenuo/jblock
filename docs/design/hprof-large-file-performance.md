@@ -37,7 +37,7 @@
 | D02 | 扫描器结构 | push 状态机，向外发出 visitor 事件。直方图、id 收集、引用收集各是一个 visitor | 增删分析只需增删 visitor，不改扫描器 | — |
 | D03 | 对象下标类型 | `ObjIdx(u32)` newtype，上限 42.9 亿个对象，远超 16 GB 内存能容纳的数量 | 只需改一处定义 | — |
 | D04 | id → 下标映射 | `enum IdMap { Shifted32, Full64 }`。对象下标取 id 排序后的名次，所以排序后的数组同时充当下标 → id 的反查表。`Shifted32` 存 `(id - min_id) >> 3` 的 u32，前提是所有 id 都按 8 字节对齐且跨度小于 32 GiB；不满足时自动用 `Full64` | 新增一个枚举分支即可；调用方只用 `lookup` / `id_of` | profiling 显示二分查找是热点时，加一层高位桶索引 |
-| D05 | 索引存储 | `HeapIndex` 采用列式存储（SoA），字段私有，只通过方法访问。Pass 1 结束后按精确计数用 `try_reserve_exact` 一次分配 | 每列的物理表示（`Vec`、OPFS、wasm 外的 JS ArrayBuffer）可以单独替换 | 实测峰值超出 §5.3 的预算 |
+| D05 | 索引存储 | `HeapIndex` 采用列式存储（SoA），字段私有，只通过方法访问。Pass 1 结束后按精确计数用 `try_reserve_exact` 一次分配。**S1：wasm32 单次分配上限 2 GiB（`isize::MAX`），总量约 3.75 GiB**，所以每列都必须小于 2 GiB（最宽的 `u64` 列可容纳约 2.6 亿对象，超过 wasm32 总容量，不构成额外限制），且分配失败要走错误路径 | 每列的物理表示（`Vec`、OPFS、wasm 外的 JS ArrayBuffer）可以单独替换 | 实测峰值超出 §5.3 的预算 |
 | D06 | 大小列 | `enum SizeColumn { Units8(Vec<u32>), Bytes(Vec<u64>) }`。默认以 8 字节为单位存 u32，可覆盖 32 GiB；总堆超过 32 GiB 时（只会出现在 C 档 / CLI）自动改用 u64 | 枚举分支 | — |
 | D07 | 文件偏移列 | 每 4 GiB 一个分区，存一张分区基址表，每个对象只存 u32 偏移 | 藏在访问方法后面 | — |
 | D08 | 支配树算法 | `fn immediate_dominators(fwd: &Csr, rev: &Csr, roots) -> Vec<ObjIdx>`。先实现**迭代版** Semi-NCA 或 Lengauer-Tarjan（任选其一） | 函数签名固定，可以替换算法，也可以拿另一个算法做交叉校验 | M2 实测耗时超出预算 |
@@ -46,14 +46,14 @@
 | D11 | 前驱边 | 反向 CSR 只在支配树计算期间临时存在，算完就释放 | 改为常驻只需删掉释放逻辑 | D10 升级为全量反向图时 |
 | D12 | 构建产物 | heap 拆成独立 crate `crates/jblock-heap`，编译成独立的 wasm 模块，配合独立的 `heap.worker.ts`，按需懒加载。现有的线程转储 / GC 产物不变 | 合并回去只需改构建配置。注意：拆分**越早越便宜**，因此放在 M1 第一步 | — |
 | D13 | 优化级别 | 根 `Cargo.toml` 中加 `[profile.release.package.jblock-heap] opt-level = 3`（**S2：比 `"z"` 快约 50%，体积几乎相同**）。**不开启 `+simd128`**（S2：+1–5%，在噪声范围内）。线程转储 / GC 保持 `"z"` | 一行配置 | S2 的吞吐数据 |
-| D14 | wasm64 | 作为可选的第二个产物；运行时检测，且预估峰值超过 wasm32 预算时才加载。代码里不为此写 `cfg` 分支（遵守 D03–D07 的显式整数宽度） | 放弃时 B 档并入 C 档（改走 CLI），A 档不受影响 | S1 的结果；Safari 27.3 稳定版发布 |
+| D14 | wasm64 | 作为可选的第二个产物；运行时检测，且预估峰值超过 wasm32 预算时才加载。代码里不为此写 `cfg` 分支（遵守 D03–D07 的显式整数宽度）。**S1 通过**（`spikes/wasm64/README.md`）：同一份源码 + nightly `-Zbuild-std` + 现有 wasm-bindgen 0.2.126 CLI 即可，Chrome 157 中单个 12 GiB 分配可用、总计 16,128 MiB；Firefox 158 总计 13 GiB 可用，但申请到 15 GiB 时 Worker 直接被终止（不是分配失败）；与 wasm32 相比 Chrome 慢约 1%、Firefox 线性扫描慢约 15%（预想中的明显开销没有出现） | 放弃时 B 档并入 C 档（改走 CLI），A 档不受影响 | Safari 27.3 稳定版发布；若 wasm64 性能持平的结论在其他浏览器也成立，可考虑支持 Memory64 时默认用 wasm64 |
 | D15 | 并发 | 单线程，但扫描器可以按 `HEAP_DUMP_SEGMENT` 切分，visitor 的结果可合并（直方图相加，id 列表归并） | 以后加多 Worker 分段扫描，不需要改数据结构。SharedArrayBuffer（需要 COOP/COEP）不在本期 | M1/M2 基准显示 Pass 1 受 CPU 限制而非 I/O |
 | D16 | Worker 协议 | `HeapSession` 的状态留在 wasm 内（沿用 `GcSession` 的模式），UI 分页拉取。消息带协议版本，进度事件间隔不超过 250 ms，取消直接 terminate | 内部协议，随时可以调整 | — |
 | D17 | `.gz` 输入 | **S3 结论**：HotSpot `-gz` 写的是多个独立 gzip member，每个最多 1 MiB 未压缩数据（并不总是满 1 MiB），首个头部带注释 `HPROF BLOCKSIZE=1048576`；普通 `gzip` 是单个 member。**Chrome 的 `DecompressionStream` 读到第二个 member 就报错**（"Junk found after end of compressed data"），因此统一在 Rust 中解压（flate2 纯 Rust 后端，CLI 与 wasm 共用）：`MemberReader` 逐 member 解压并记录各 member 的压缩 / 未压缩偏移；`GzReadAt` 基于该表只解压目标 member，实现块压缩 dump 的随机访问；单个 member 超过 64 MiB（大文件的普通 gzip）时拒绝随机访问，只能顺序读或解压到 OPFS | 两种方式都只是 D01 的适配器 | M2 需要对普通 gzip 做随机访问时（OPFS 落盘） |
 | D18 | 索引缓存 | 存在 OPFS 中，**可以随时丢弃**。缓存键 = 文件名 + 大小 + mtime + 前 1 MiB 的 SHA-256（复用 `web/src/sha256.ts`），并带格式版本号，版本不匹配就重建 | 缓存失效的唯一代价是重新解析 | — |
 | D19 | CLI 导出索引 `.jbidx` | 与 D18 使用同一格式，标记为**实验性**：不承诺兼容，版本不符时拒绝打开并提示重新生成 | 不承诺兼容就仍是双向门 | 用户开始跨版本保存或分享 `.jbidx` 时，再决定是否承诺兼容（届时变为单向门，需要单独评审） |
 | D20 | 基本类型数组 | Pass 1 只记录偏移和长度，不读内容。需要时（字符串值、OQL）通过 `ReadAt` 读取 | 以后要缓存某些内容（比如字符串去重分析）时，再加一个 visitor | — |
-| D21 | 预估与降级 | 读完文件头和第一个段后，估算对象数和峰值内存，超出预算时提示改用 wasm64 或 CLI。所有大块分配都用 `try_reserve`，失败时返回错误，不 trap | 阈值是常量，跟着 §5.3 的实测结果调整 | M2 实测 |
+| D21 | 预估与降级 | 读完文件头和第一个段后，估算对象数和峰值内存，超出预算时提示改用 wasm64 或 CLI。所有大块分配都用 `try_reserve`，失败时返回错误，不 trap。**S1**：Firefox 接近 16 GiB 时直接终止 Worker 而不是让分配失败，所以 wasm64 预算按预估值留余量（≤ 12 GiB），Worker 意外终止也要报告为内存不足 | 阈值是常量，跟着 §5.3 的实测结果调整 | M2 实测 |
 | D22 | 截断 / 损坏文件 | 扫描器在最后一条完整记录处停下，输出诊断信息，并基于已读部分继续分析（OOM 时生成的 dump 经常不完整） | 策略可调整（比如改为严格模式） | — |
 
 ## 4. 无法完全做成双向门的决策（评审重点）
@@ -168,7 +168,7 @@ WASM 内存只增不减，所以**峰值就是最终占用**。按 72 B/对象�
 
 | 原型 | 内容 | 产出 / 决策 |
 | --- | --- | --- |
-| S1 wasm64 可行性 | nightly + `-Zbuild-std` + wasm-bindgen 导出一个函数，分配并写满 5 GiB，在 Chrome / Firefox 中跑通；同一份代码分别测 wasm32 / wasm64 的速度 | 通过：D14 进入 M3。失败：B 档并入 C 档，M1 / M2 不受影响 |
+| S1 wasm64 可行性 | nightly + `-Zbuild-std` + wasm-bindgen 导出一个函数，分配并写满 5 GiB，在 Chrome / Firefox 中跑通；同一份代码分别测 wasm32 / wasm64 的速度 | **已通过（2026-12-09，Chrome 157 / Firefox 158）**：两者都能在 Worker 中分配 5 GiB 以上，速度差 1–15%，D14 进入 M3。Firefox 在接近 16 GiB 上限时会终止 Worker，因此 wasm64 预算取 ≤ 12 GiB，并把 Worker 异常终止报告为内存不足（D21） |
 | S2 扫描吞吐 | 一个最小的记录遍历器，对比 `opt-level` z / s / 3、块大小 1 / 4 / 16 MiB，以及 `FileReaderSync` 与异步 `slice` 预读 | MB/s 对比表，据此确定 D13、D01 的参数和 §5.4 的预算 |
 | S3 gz 随机访问 | 用 `jcmd <pid> GC.heap_dump -gz=1` 实测 gzip 头部 | 确定 D17 采用哪种方式 |
 | S4 语料 | `scripts/capture-heap-dumps.sh` + `HeapWorkload.java`：静态 Map 泄漏、大量重复字符串、10⁶ 节点的深链表、大数组、类加载器泄漏、大量线程。在本地生成 100 MB / 1 GB / 4 GB 三档（**不入库**），另外入库一个小于 2 MB 的小 fixture；用 MAT headless 跑出的结果作为本地对照 | 后续所有基准和正确性验证的数据基础 |

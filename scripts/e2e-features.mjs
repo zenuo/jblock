@@ -1932,6 +1932,23 @@ FEATURE_CHECKS["feat-089"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-084"] = {
+  cargo: [],
+  static: [
+    () => ({
+      ok:
+        containsAll("spikes/wasm64/README.md", ["**Pass.**", "16,128 MiB", "Firefox"]) &&
+        containsAll("spikes/wasm64/build.sh", ["wasm64-unknown-unknown", "-Zbuild-std"]) &&
+        contains("Cargo.toml", 'exclude = ["spikes"]'),
+      detail: "S1 spike (outside the workspace) with recorded Chrome + Firefox results",
+    }),
+    () => ({
+      ok: contains("docs/design/hprof-large-file-performance.md", "**S1 通过**"),
+      detail: "D14 / D21 / M0 updated with the S1 result",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

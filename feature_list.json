@@ -1099,12 +1099,12 @@
       "name": "wasm64 feasibility spike (S1)",
       "description": "Nightly + -Zbuild-std + wasm-bindgen: export a function, allocate and touch > 4 GiB, run in Chrome; compare wasm32 vs wasm64 speed for the same code. Design: docs/design/hprof-large-file-performance.md.",
       "dependencies": [],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Spike source and build script live under spikes/wasm64/ (not part of the gates)",
         "Result (pass/fail, toolchain versions, speed ratio) recorded in the design doc D14 and progress.md"
       ],
-      "evidence": ""
+      "evidence": "spikes/wasm64 (standalone crate, excluded from the workspace): same source built for wasm32 (stable) and wasm64 (rustc 1.102.0-nightly 2026-12-08, -Zbuild-std=std,panic_abort), bindgen'd by the cached wasm-bindgen 0.2.126 CLI without changes. Chrome 157 workers: wasm64 single 5 / 12 GiB Vec touched, 16,128 MiB total then clean failure; wasm32 single allocation capped at 2 GiB (isize::MAX), 3,840 MiB total. Speed wasm64 vs wasm32: pointer chase 4,123 vs 4,088 ms, scan 187 vs 184 ms. Firefox 158 (snap binary): wasm64 works in workers (5 GiB single, 13,312 MiB total), but asking for 15 GiB kills the worker instead of failing the allocation; scan 207 vs 180 ms. Results in spikes/wasm64/README.md and design doc D05 / D14 / D21 / M0. Result: pass → feat-095 proceeds; wasm64 budget ≤ 12 GiB."
     },
     {
       "id": "feat-085",

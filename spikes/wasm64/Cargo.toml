@@ -1,0 +1,19 @@
+[package]
+name = "wasm64-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "S1 (feat-084): can Rust + wasm-bindgen target wasm64 and use > 4 GiB in Chrome?"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Pinned to the version of the wasm-bindgen CLI that wasm-pack caches for the main build.
+wasm-bindgen = "=0.2.126"
+
+[profile.release]
+opt-level = 3
+
+# Standalone: not part of the jblock workspace (root Cargo.toml excludes spikes/).
+[workspace]
