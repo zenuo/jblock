@@ -14,6 +14,8 @@ pub mod dominator;
 pub mod estimate;
 pub mod idmap;
 pub mod index;
+pub mod inspect;
+pub mod report;
 pub mod source;
 pub mod summary;
 pub mod symbols;

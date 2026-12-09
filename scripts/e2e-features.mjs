@@ -2022,6 +2022,33 @@ FEATURE_CHECKS["feat-093"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-094"] = {
+  cargo: [
+    "inspect_fields_strings_and_thread_names",
+    "inspect_reference_names",
+    "report_retained_by_class_and_pages",
+    "report_path_to_root_names_references",
+    "cli_heap_dominators_retained_and_path",
+    "cli_heap_keep_unreachable_and_gzip_paths",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/wasm.rs", ["pub fn analyze(", "pub fn dominators(", "pub fn retained(", "pub fn path("]) &&
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-dominators"', 'data-testid="heap-retained"', 'data-testid="heap-path-panel"', 'data-testid="heap-keep-unreachable"', 'data-testid="heap-too-large"']) &&
+        containsAll("web/src/App.tsx", ["analyzeHeap(", "summary.estimate.peak_bytes <= summary.budget"]),
+      detail: "web: analysis after the summary when the estimate fits, retained table, dominator tree, path panel, degrade message",
+    }),
+    () => ({
+      ok:
+        containsAll("src/bin/jblock.rs", ['long = "keep-unreachable"', 'long = "path"']) &&
+        containsAll("src/cli/render.rs", ['"dominators" => Some(Self::Dominators)', '"retained" => Some(Self::Retained)']) &&
+        contains("README.md", "GC Root 路径"),
+      detail: "CLI sections / flags and README",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

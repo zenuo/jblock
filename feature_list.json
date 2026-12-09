@@ -1247,12 +1247,12 @@
         "feat-090",
         "feat-092"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Web page shows dominator tree with retained sizes and path to roots; browser verification recorded",
         "CLI sections for dominators / retained histogram"
       ],
-      "evidence": ""
+      "evidence": "Rust: inspect.rs (instance fields by layout, primitive array data, String values incl. JDK 9+ compact and JDK 8 char[], thread names, reference names: field / [i] / static X / <class> / <super> / <classloader>), report.rs (dominator pages with labels, retained by class without double counting within a class (MAT group-by-class), retained query, paths to GC roots with reference names and root kinds, analysis summary). wasm HeapSession: analyze(keep_unreachable) (two rescans through the JS source with phase + progress, then dominators; re-runs only the dominator step), dominators(parent, offset, limit), retained(query), path(index); random access via BlockCache or GzReadAt (HotSpot -gz); summary view carries the memory estimate + build budget. Web: analysis runs after the summary when the estimate fits (phases in the overlay), analysis banner with keep-unreachable toggle, too-large message with CLI link (?heapBudget= test hook only lowers it), retained-by-class table, expandable paged dominator tree, path-to-GC-root panel, thread names; 34 new strings × 8 locales. CLI: sections retained / dominators (default for heap dumps), --keep-unreachable, --path OBJECT_ID, thread names; summary-only sections skip the index. Tests: inspect_* (2), report_* (2), cli_heap_dominators_retained_and_path, cli_heap_keep_unreachable_and_gzip_paths. Browser (Chrome 157, /tmp/jblock-browser/check-094.mjs): fixture banner, retained Node 234 KB, tree top class HeapWorkload 2.72 MB, expand, path 'GC root (sticky-class) LauncherHelper → static appClass → class HeapWorkload → static LEAK → HashMap', thread 'main · #1', keep-unreachable on -all shows 1,000 Garbage, HotSpot -gz path with names, degrade message with 1 MiB budget; 2.6 GB / 49.4 M objects: whole pipeline 12.0 s in wasm32, no long tasks, no page errors."
     },
     {
       "id": "feat-095",

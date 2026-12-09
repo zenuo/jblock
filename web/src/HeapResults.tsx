@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
 import { formatWall } from "./gcFormat";
-import { heapHistogram } from "./heapAnalyzer";
+import { heapDominators, heapHistogram, heapPath, heapRetained } from "./heapAnalyzer";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
-import type { HeapSummary, HeapThread, HistogramPage, HistogramSort } from "./heapTypes";
+import type {
+  HeapAnalysis,
+  HeapSummary,
+  HeapThread,
+  HistogramPage,
+  HistogramSort,
+  ObjectPage,
+  ObjectRow,
+  PathStep,
+  RetainedPage,
+  RetainedSort,
+} from "./heapTypes";
 import { useI18n, type MessageKey } from "./i18n";
 import ReportNav from "./ReportNav";
 import { heapReportSections, parseSectionId, readNavCollapsed, sectionDomId, storeNavCollapsed } from "./reportNav";
@@ -11,12 +22,69 @@ import { heapReportSections, parseSectionId, readNavCollapsed, sectionDomId, sto
 interface Props {
   summary: HeapSummary;
   name: string;
+  /** Dominator analysis (feat-094); null while not run / not possible. */
+  analysis?: HeapAnalysis | null;
+  analysisError?: string | null;
+  /** Re-run the dominator tree with another unreachable-objects setting. */
+  onReanalyze?: (keepUnreachable: boolean) => void;
+  busy?: boolean;
 }
+
+/** Where the jblock CLI can be downloaded (feat-096). */
+export const CLI_RELEASES_URL = "https://github.com/zenuo/jblock/releases";
 
 const PAGE_SIZE = 50;
 const VERSION_LABEL: Record<HeapSummary["version"], string> = { v101: "1.0.1", v102: "1.0.2", v103: "1.0.3 (Android)" };
 
-function Overview({ summary, name }: Props) {
+function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy }: Props) {
+  const { t } = useI18n();
+  if (analysis) {
+    return (
+      <div className="heap-analysis" data-testid="heap-analysis">
+        <p className="heap-analysis-line">
+          {t("heap.analysis.summary", {
+            reachable: formatCount(analysis.reachable_objects),
+            heap: formatBytes(analysis.total_bytes - (analysis.keep_unreachable ? analysis.unreachable_bytes : 0)),
+            unreachable: formatCount(analysis.unreachable_objects),
+            unreachableBytes: formatBytes(analysis.unreachable_bytes),
+            fate: t(analysis.keep_unreachable ? "heap.analysis.kept" : "heap.analysis.discarded"),
+          })}
+        </p>
+        <label className="gc-toggle" title={t("heap.analysis.keepHint")}>
+          <input
+            type="checkbox"
+            checked={analysis.keep_unreachable}
+            disabled={busy || !onReanalyze}
+            data-testid="heap-keep-unreachable"
+            onChange={(e) => onReanalyze?.(e.target.checked)}
+          />
+          {t("heap.analysis.keep")}
+        </label>
+      </div>
+    );
+  }
+  if (summary.estimate.peak_bytes > summary.budget) {
+    return (
+      <p className="heap-warning" data-testid="heap-too-large">
+        {t("heap.analysis.tooLarge", { need: formatBytes(summary.estimate.peak_bytes), budget: formatBytes(summary.budget) })}{" "}
+        <a href={CLI_RELEASES_URL} target="_blank" rel="noreferrer">
+          {t("heap.analysis.cli")}
+        </a>
+      </p>
+    );
+  }
+  if (analysisError) {
+    return (
+      <p className="heap-warning" role="alert" data-testid="heap-analysis-failed">
+        {t("heap.analysis.failed", { error: analysisError })}
+      </p>
+    );
+  }
+  return null;
+}
+
+function Overview(props: Props) {
+  const { summary, name } = props;
   const { t } = useI18n();
   const s = summary;
   const m = s.size_model;
@@ -71,6 +139,7 @@ function Overview({ summary, name }: Props) {
           </p>
         )
       )}
+      <AnalysisBanner {...props} />
       <section className="gc-kpis heap-kpis" aria-label={t("heap.nav.overview")} data-testid="heap-kpis">
         {tiles.map(([key, value, id]) => (
           <div key={key} className="stat" data-testid={`heap-kpi-${id}`}>
@@ -300,14 +369,286 @@ function Roots({ summary }: { summary: HeapSummary }) {
   );
 }
 
-function ThreadItem({ thread }: { thread: HeapThread }) {
+function objectLabel(r: ObjectRow): string {
+  if (r.kind === "class" && r.label) return `class ${r.label}`;
+  if (r.label != null) return `${r.class_name} "${r.label}"`;
+  return r.class_name;
+}
+
+function RetainedTable({ analysis }: { analysis: HeapAnalysis }) {
+  const { t } = useI18n();
+  const [sort, setSort] = useState<RetainedSort>("retained");
+  const [descending, setDescending] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [query, setQueryFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<RetainedPage | null>(null);
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setQueryFilter(filter);
+      setOffset(0);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [filter]);
+  useEffect(() => {
+    let cancelled = false;
+    void heapRetained({ offset, limit: PAGE_SIZE, sort, descending, filter: query }).then((p) => {
+      if (!cancelled) setPage(p);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [offset, sort, descending, query, analysis]);
+  const onSort = (c: RetainedSort) => {
+    if (c === sort) setDescending((d) => !d);
+    else {
+      setSort(c);
+      setDescending(c !== "name");
+    }
+    setOffset(0);
+  };
+  const header = (label: string, column: RetainedSort, numeric = false) => {
+    const active = sort === column;
+    return (
+      <th className={numeric ? "num" : undefined} aria-sort={active ? (descending ? "descending" : "ascending") : "none"}>
+        <button type="button" className="gc-sort" data-testid={`heap-retained-sort-${column}`} onClick={() => onSort(column)}>
+          {label}
+          {active ? (descending ? " ▾" : " ▴") : ""}
+        </button>
+      </th>
+    );
+  };
+  const total = page?.total ?? 0;
+  return (
+    <section className="panel" id={sectionDomId("heap-retained")} data-testid="heap-retained">
+      <h2>{t("heap.retained.title")}</h2>
+      <p className="heap-note heap-note-top">{t("heap.retained.note")}</p>
+      <div className="heap-toolbar">
+        <label className="gc-field">
+          {t("heap.histogram.filter")}
+          <input
+            type="search"
+            className="heap-filter"
+            value={filter}
+            placeholder={t("heap.histogram.filterPlaceholder")}
+            data-testid="heap-retained-filter"
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="table-scroll">
+        <table className="heap-table" data-testid="heap-retained-table">
+          <thead>
+            <tr>
+              {header(t("heap.col.class"), "name")}
+              <th>{t("heap.col.kind")}</th>
+              {header(t("heap.col.objects"), "count", true)}
+              {header(t("heap.col.shallow"), "shallow", true)}
+              {header(t("heap.col.retained"), "retained", true)}
+              <th className="num">{t("heap.col.pct")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page?.rows.map((r) => (
+              <tr key={`${r.kind}:${r.class_name}`}>
+                <td className="mono heap-class">{r.class_name}</td>
+                <td className="heap-kind">{t(`heap.kind.${r.kind}` as MessageKey)}</td>
+                <td className="num">{formatCount(r.count)}</td>
+                <td className="num">{formatBytes(r.shallow_bytes)}</td>
+                <td className="num">{formatBytes(r.retained_bytes)}</td>
+                <td className="num">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {total > PAGE_SIZE && (
+        <div className="heap-pager">
+          <button type="button" className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+            {t("heap.page.prev")}
+          </button>
+          <span className="gc-hint">
+            {t("heap.page.status", {
+              from: formatCount(offset + 1),
+              to: formatCount(Math.min(offset + PAGE_SIZE, total)),
+              total: formatCount(total),
+            })}
+          </span>
+          <button type="button" className="btn" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+            {t("heap.page.next")}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Loaded children of one dominator-tree node. */
+type Loaded = Record<string, ObjectPage>;
+const ROOT_KEY = "root";
+
+function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const [loaded, setLoaded] = useState<Loaded>({});
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+
+  const load = useCallback(async (parent: number | null, more: boolean) => {
+    const key = parent == null ? ROOT_KEY : String(parent);
+    let offset = 0;
+    setLoaded((prev) => {
+      offset = more ? (prev[key]?.rows.length ?? 0) : 0;
+      return prev;
+    });
+    const page = await heapDominators(parent, offset, PAGE_SIZE);
+    setLoaded((prev) => {
+      const rows = more && prev[key] ? [...prev[key].rows, ...page.rows] : page.rows;
+      return { ...prev, [key]: { total: page.total, rows } };
+    });
+  }, []);
+
+  useEffect(() => {
+    setLoaded({});
+    setOpen({});
+    void load(null, false);
+  }, [analysis, load]);
+
+  const toggle = (row: ObjectRow) => {
+    const isOpen = !open[row.index];
+    setOpen((o) => ({ ...o, [row.index]: isOpen }));
+    if (isOpen && !loaded[String(row.index)]) void load(row.index, false);
+  };
+
+  const renderLevel = (parent: number | null, depth: number): React.ReactNode[] => {
+    const page = loaded[parent == null ? ROOT_KEY : String(parent)];
+    if (!page) return [];
+    const out: React.ReactNode[] = [];
+    for (const r of page.rows) {
+      out.push(
+        <tr key={`n${r.index}`} data-testid={`heap-dom-row-${r.index}`}>
+          <td className="heap-dom-object" style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
+            {r.children > 0 ? (
+              <button
+                type="button"
+                className="heap-expander"
+                aria-expanded={!!open[r.index]}
+                aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
+                data-testid={`heap-dom-expand-${r.index}`}
+                onClick={() => toggle(r)}
+              >
+                {open[r.index] ? "▾" : "▸"}
+              </button>
+            ) : (
+              <span className="heap-expander-spacer" />
+            )}
+            <span className="mono heap-class">{objectLabel(r)}</span>
+            <span className="mono heap-object-id">{formatObjectId(r.object_id)}</span>
+          </td>
+          <td className="num">{formatBytes(r.shallow_bytes)}</td>
+          <td className="num">{formatBytes(r.retained_bytes)}</td>
+          <td className="num">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
+          <td className="num">{r.children > 0 ? formatCount(r.children) : ""}</td>
+          <td>
+            <button type="button" className="btn heap-path-btn" data-testid={`heap-path-${r.index}`} onClick={() => onPath(r)}>
+              {t("heap.path.button")}
+            </button>
+          </td>
+        </tr>,
+      );
+      if (open[r.index]) out.push(...renderLevel(r.index, depth + 1));
+    }
+    if (page.rows.length < page.total) {
+      out.push(
+        <tr key={`more${parent ?? "root"}`}>
+          <td colSpan={6} style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
+            <button type="button" className="btn heap-more" data-testid={`heap-dom-more-${parent ?? "root"}`} onClick={() => void load(parent, true)}>
+              {t("heap.dominators.more", { count: formatCount(Math.min(PAGE_SIZE, page.total - page.rows.length)) })}
+            </button>
+          </td>
+        </tr>,
+      );
+    }
+    return out;
+  };
+
+  return (
+    <section className="panel" id={sectionDomId("heap-dominators")} data-testid="heap-dominators">
+      <h2>{t("heap.dominators.title")}</h2>
+      <p className="heap-note heap-note-top">{t("heap.dominators.note")}</p>
+      <div className="table-scroll">
+        <table className="heap-table heap-dom-table" data-testid="heap-dom-table">
+          <thead>
+            <tr>
+              <th>{t("heap.col.object")}</th>
+              <th className="num">{t("heap.col.shallow")}</th>
+              <th className="num">{t("heap.col.retained")}</th>
+              <th className="num">{t("heap.col.pct")}</th>
+              <th className="num">#</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>{renderLevel(null, 0)}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: HeapAnalysis }) {
+  const { t } = useI18n();
+  const [steps, setSteps] = useState<PathStep[] | null | undefined>(undefined);
+  useEffect(() => {
+    if (!target) return;
+    let cancelled = false;
+    setSteps(undefined);
+    void heapPath(target.index).then((s) => {
+      if (!cancelled) setSteps(s);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+  return (
+    <section className="panel" id={sectionDomId("heap-path")} data-testid="heap-path-panel">
+      <h2>{t("heap.path.title")}</h2>
+      {!target ? (
+        <p className="empty">{t("heap.path.empty")}</p>
+      ) : steps === null ? (
+        <p className="empty" data-testid="heap-path-unreachable">
+          {t("heap.path.unreachable")}
+        </p>
+      ) : (
+        <>
+          {!analysis.random_access && <p className="heap-note heap-note-top">{t("heap.path.noNames")}</p>}
+          <ol className="heap-path" data-testid="heap-path-steps">
+            {steps?.map((st, i) => (
+              <li key={st.object.index} style={{ marginLeft: `${Math.min(i, 14) * 0.9}rem` }}>
+                {i === 0 ? (
+                  <span className="heap-root-tag">{t("heap.path.root", { kinds: st.root_kinds.join(", ") })}</span>
+                ) : (
+                  <span className="mono heap-via">{st.via ?? "?"} →</span>
+                )}{" "}
+                <span className="mono heap-class">{objectLabel(st.object)}</span>{" "}
+                <span className="mono heap-object-id">{formatObjectId(st.object.object_id)}</span>{" "}
+                <span className="heap-kind">{formatBytes(st.object.retained_bytes)}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ThreadItem({ thread, name }: { thread: HeapThread; name?: string }) {
   const { t } = useI18n();
   const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
   const top = thread.frames[0];
   return (
     <details className="heap-thread" data-testid={`heap-thread-${thread.serial}`}>
       <summary>
-        <strong>{t("heap.threads.thread", { serial: thread.serial })}</strong>
+        <strong>
+          {name ? t("heap.threads.named", { name, serial: thread.serial }) : t("heap.threads.thread", { serial: thread.serial })}
+        </strong>
         <span className="heap-thread-meta">
           {t("heap.threads.meta", {
             id: formatObjectId(thread.object_id),
@@ -336,11 +677,18 @@ function ThreadItem({ thread }: { thread: HeapThread }) {
   );
 }
 
-export default function HeapResults({ summary, name }: Props) {
+export default function HeapResults(props: Props) {
+  const { summary, analysis } = props;
   const { t } = useI18n();
   const [navCollapsed, setNavCollapsed] = useState(() => readNavCollapsed());
-  const sections = useMemo(() => heapReportSections(), []);
+  const sections = useMemo(() => heapReportSections({ analyzed: !!analysis }), [analysis]);
   const [activeSection, setActiveSection] = useActiveSection(sections, summary);
+  const [pathTarget, setPathTarget] = useState<ObjectRow | null>(null);
+  useEffect(() => setPathTarget(null), [analysis]);
+  const onPath = (row: ObjectRow) => {
+    setPathTarget(row);
+    window.setTimeout(() => document.getElementById(sectionDomId("heap-path"))?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
 
   const jumpToSection = (domId: string) => {
     const parsed = parseSectionId(domId);
@@ -366,8 +714,15 @@ export default function HeapResults({ summary, name }: Props) {
           onNavigate={jumpToSection}
         />
         <main className="results">
-          <Overview summary={summary} name={name} />
+          <Overview {...props} />
           <Histogram summary={summary} />
+          {analysis && (
+            <>
+              <RetainedTable analysis={analysis} />
+              <DominatorTree analysis={analysis} onPath={onPath} />
+              <PathPanel target={pathTarget} analysis={analysis} />
+            </>
+          )}
           <Arrays summary={summary} />
           <Roots summary={summary} />
           <section className="panel" id={sectionDomId("heap-threads")} data-testid="heap-threads">
@@ -376,7 +731,7 @@ export default function HeapResults({ summary, name }: Props) {
             </h2>
             <div className="heap-thread-list">
               {summary.threads.map((th) => (
-                <ThreadItem key={th.serial} thread={th} />
+                <ThreadItem key={th.serial} thread={th} name={analysis?.thread_names[String(th.serial)]} />
               ))}
             </div>
           </section>

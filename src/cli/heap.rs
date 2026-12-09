@@ -1,13 +1,20 @@
-//! HPROF heap dumps in the CLI (feat-088): streaming summary, text / JSON.
+//! HPROF heap dumps in the CLI: streaming summary (feat-088), dominator tree,
+//! retained sizes by class and paths to GC roots (feat-094); text / JSON.
 
+use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 
-use std::io::BufReader;
-
-use jblock_heap::gz::{is_gzip, parse_gzip_header, GzInfo, MemberReader};
+use jblock_heap::dominator::{compute_dominators, AnalysisOptions};
+use jblock_heap::gz::{is_gzip, parse_gzip_header, GzInfo, GzReadAt, Member, MemberReader};
 use jblock_heap::hprof::scan_read;
+use jblock_heap::index::{build_index, IndexOptions};
+use jblock_heap::inspect::thread_name;
+use jblock_heap::report::{
+    analysis_summary, dominator_page, path_to_root, retained_by_class, AnalysisSummary, ObjectRow, PathStep, RetainedRow,
+};
+use jblock_heap::source::{BlockCache, FileSource, ReadAt};
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
 use super::{CliExit, CliOptions, OutputFormat, Section, Style};
@@ -33,12 +40,19 @@ pub fn is_hprof_file(path: &Path) -> io::Result<bool> {
     Ok(head == MAGIC)
 }
 
-pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Option<GzInfo>)> {
+/// How the dump is stored on disk; the member table allows random access to
+/// HotSpot `-gz` dumps.
+pub struct Storage {
+    pub gz: Option<GzInfo>,
+    members: Vec<Member>,
+}
+
+pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Storage)> {
     let mut builder = SummaryBuilder::new(SummaryOptions::default());
     let head = read_head(File::open(path)?, 4096)?;
     if !is_gzip(&head) {
         let outcome = scan_read(File::open(path)?, CHUNK, &mut builder)?;
-        return Ok((builder.finish(&outcome), None));
+        return Ok((builder.finish(&outcome), Storage { gz: None, members: Vec::new() }));
     }
     let file = File::open(path)?;
     let compressed_bytes = file.metadata()?.len();
@@ -49,16 +63,101 @@ pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Option<GzInfo>)> 
         members: reader.members().len() as u64,
         hotspot_block_size: parse_gzip_header(&head).and_then(|h| h.hotspot_block_size),
     };
-    Ok((builder.finish(&outcome), Some(info)))
+    let members = reader.members().to_vec();
+    Ok((builder.finish(&outcome), Storage { gz: Some(info), members }))
+}
+
+/// Results of the dominator analysis (feat-094).
+#[derive(serde::Serialize)]
+pub struct HeapAnalysis {
+    pub summary: AnalysisSummary,
+    pub dominators: Vec<ObjectRow>,
+    pub retained: Vec<RetainedRow>,
+    /// `--path`: the requested object and its path (`None` = not reachable / unknown id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathResult>,
+    /// Thread serial → `Thread.name`.
+    pub thread_names: HashMap<u32, String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct PathResult {
+    pub object: String,
+    pub steps: Option<Vec<PathStep>>,
+}
+
+/// Parse `0x7f3a…` or decimal object ids.
+fn parse_object_id(s: &str) -> Option<u64> {
+    let t = s.trim();
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => t.parse().ok(),
+    }
+}
+
+/// Random-access source for field names / strings, if the storage allows it.
+fn random_access(path: &Path, storage: &Storage, size: u64) -> Option<Box<dyn ReadAt>> {
+    let file = FileSource::open(path).ok()?;
+    if storage.gz.is_none() {
+        return Some(Box::new(BlockCache::new(file, 64 << 10, 256)));
+    }
+    GzReadAt::new(file, storage.members.clone(), size, 16).ok().map(|g| Box::new(g) as Box<dyn ReadAt>)
+}
+
+/// Reborrow the optional source for one call (the trait-object lifetime must
+/// shrink, which `as_deref_mut` cannot do through `Option<&mut _>`).
+fn reborrow(src: &mut Option<Box<dyn ReadAt>>) -> Option<&mut dyn ReadAt> {
+    src.as_mut().map(|b| &mut **b as &mut dyn ReadAt)
+}
+
+/// Build the object index and dominator tree (two more passes over the dump).
+pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts: &CliOptions) -> Result<HeapAnalysis, String> {
+    let gz = storage.gz.is_some();
+    let ix = build_index(
+        |v| {
+            if gz {
+                scan_read(MemberReader::new(BufReader::with_capacity(1 << 20, File::open(path)?)), CHUNK, v)
+            } else {
+                scan_read(File::open(path)?, CHUNK, v)
+            }
+        },
+        &IndexOptions { expected_objects: Some(summary.totals.objects), ..IndexOptions::default() },
+    )
+    .map_err(|e| e.to_string())?;
+    let dt = compute_dominators(&ix, AnalysisOptions { keep_unreachable: opts.keep_unreachable }).map_err(|e| e.to_string())?;
+    let mut src = random_access(path, storage, summary.file_bytes);
+    let limit = opts.limit.unwrap_or(20) as u32;
+    let dominators = dominator_page(&ix, &dt, reborrow(&mut src), None, 0, limit).rows;
+    let retained = retained_by_class(&ix, &dt).into_iter().take(limit as usize).collect();
+    let path_result = opts.heap_path.as_deref().map(|raw| PathResult {
+        object: raw.to_string(),
+        steps: parse_object_id(raw).and_then(|id| ix.ids.index_of(id)).and_then(|i| path_to_root(&ix, &dt, reborrow(&mut src), i)),
+    });
+    let mut thread_names = HashMap::new();
+    if let Some(s) = reborrow(&mut src) {
+        for t in &summary.threads {
+            if let Some(name) = ix.ids.index_of(t.object_id).and_then(|i| thread_name(&ix, s, i)) {
+                thread_names.insert(t.serial, name);
+            }
+        }
+    }
+    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names })
 }
 
 /// Heap sections shown when the user did not pass `--section`.
 fn heap_sections(opts: &CliOptions) -> Vec<Section> {
     if opts.sections == Section::defaults() {
-        vec![Section::Summary, Section::Histogram, Section::Arrays, Section::Threads]
+        vec![Section::Summary, Section::Histogram, Section::Retained, Section::Dominators, Section::Arrays, Section::Threads]
     } else {
         opts.sections.clone()
     }
+}
+
+/// The dominator analysis costs two more passes and ~58 B/object; run it only
+/// when something shows its results.
+fn wants_analysis(opts: &CliOptions) -> bool {
+    let s = heap_sections(opts);
+    s.contains(&Section::Dominators) || s.contains(&Section::Retained) || s.contains(&Section::Threads) || opts.heap_path.is_some()
 }
 
 pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E) -> CliExit {
@@ -66,7 +165,7 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
     let mut exit = CliExit::Ok;
     for path in &opts.files {
         let label = path.display().to_string();
-        let (summary, gz) = match summarize_file(path) {
+        let (summary, storage) = match summarize_file(path) {
             Ok(s) => s,
             Err(e) => {
                 let _ = writeln!(err, "error: failed to read {label}: {e}");
@@ -89,18 +188,45 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
             );
             exit = CliExit::Problems;
         }
-        summaries.push((label, summary, gz));
+        let analysis = if wants_analysis(opts) && summary.totals.objects > 0 {
+            match analyze_file(path, &storage, &summary, opts) {
+                Ok(a) => Some(a),
+                Err(e) => {
+                    let _ = writeln!(err, "warning: {label}: dominator analysis failed: {e}");
+                    exit = CliExit::Problems;
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(p) = analysis.as_ref().and_then(|a| a.path.as_ref()) {
+            if p.steps.is_none() {
+                let _ = writeln!(err, "warning: {label}: object {} is not in the dump or not reachable from a GC root", p.object);
+                exit = CliExit::Problems;
+            }
+        }
+        summaries.push((label, summary, storage.gz, analysis));
     }
     if opts.quiet {
         return exit;
     }
     let written = match opts.output {
         OutputFormat::Json => {
-            let r = if summaries.len() == 1 {
-                serde_json::to_writer_pretty(&mut *out, &summaries[0].1)
+            let docs: Vec<serde_json::Value> = summaries
+                .iter()
+                .map(|(_, s, _, a)| {
+                    let mut v = serde_json::to_value(s).unwrap_or_default();
+                    if let (Some(obj), Some(a)) = (v.as_object_mut(), a) {
+                        obj.insert("analysis".into(), serde_json::to_value(a).unwrap_or_default());
+                    }
+                    v
+                })
+                .collect();
+            let r = if docs.len() == 1 {
+                serde_json::to_writer_pretty(&mut *out, &docs[0])
             } else {
-                let all: Vec<&HeapSummary> = summaries.iter().map(|(_, s, _)| s).collect();
-                serde_json::to_writer_pretty(&mut *out, &all)
+                serde_json::to_writer_pretty(&mut *out, &docs)
             };
             r.map_err(io::Error::from).and_then(|()| writeln!(out))
         }
@@ -108,7 +234,7 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
             let style = Style::from_opts(opts);
             let text: String = summaries
                 .iter()
-                .map(|(label, s, gz)| render_heap_text(s, gz.as_ref(), label, opts, &style))
+                .map(|(label, s, gz, a)| render_heap_text(s, gz.as_ref(), a.as_ref(), label, opts, &style))
                 .collect::<Vec<_>>()
                 .join("\n");
             write!(out, "{text}")
@@ -171,7 +297,78 @@ fn kebab<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-pub fn render_heap_text(s: &HeapSummary, gz: Option<&GzInfo>, label: &str, opts: &CliOptions, style: &Style) -> String {
+fn object_label(r: &ObjectRow) -> String {
+    match &r.label {
+        Some(l) if r.class_name == "java.lang.Class" => format!("class {l}"),
+        Some(l) => format!("{} \"{}\"", r.class_name, l.replace('\n', "\\n")),
+        None => r.class_name.clone(),
+    }
+}
+
+fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style: &Style) {
+    let s = &a.summary;
+    if sections.contains(&Section::Retained) && !a.retained.is_empty() {
+        *o += &format!("\n{}  top {} by retained size (no double counting within a class)\n", style.bold("RETAINED BY CLASS"), a.retained.len());
+        *o += &format!("  {:>12}  {:>10}  {:>10}  {:>6}  Class\n", "Objects", "Shallow", "Retained", "%");
+        for r in &a.retained {
+            let pct = if s.total_bytes > 0 { 100.0 * r.retained_bytes as f64 / s.total_bytes as f64 } else { 0.0 };
+            *o += &format!("  {:>12}  {:>10}  {:>10}  {:>5.1}%  {}\n", group(r.count), fmt_bytes(r.shallow_bytes), fmt_bytes(r.retained_bytes), pct, r.class_name);
+        }
+    }
+    if sections.contains(&Section::Dominators) {
+        let unreachable = if s.keep_unreachable {
+            format!("{} unreachable objects ({}) kept", group(s.unreachable_objects), fmt_bytes(s.unreachable_bytes))
+        } else {
+            format!("{} unreachable objects ({}) discarded", group(s.unreachable_objects), fmt_bytes(s.unreachable_bytes))
+        };
+        *o += &format!(
+            "\n{}  top {} of {} top-level objects · analyzed heap {} · {unreachable}\n",
+            style.bold("DOMINATOR TREE"),
+            a.dominators.len(),
+            group(s.top_level as u64),
+            fmt_bytes(s.total_bytes)
+        );
+        *o += &format!("  {:>10}  {:>10}  {:>6}  {:>9}  Object\n", "Retained", "Shallow", "%", "Children");
+        for r in &a.dominators {
+            let pct = if s.total_bytes > 0 { 100.0 * r.retained_bytes as f64 / s.total_bytes as f64 } else { 0.0 };
+            *o += &format!(
+                "  {:>10}  {:>10}  {:>5.1}%  {:>9}  {}  0x{:x}\n",
+                fmt_bytes(r.retained_bytes),
+                fmt_bytes(r.shallow_bytes),
+                pct,
+                group(r.children as u64),
+                object_label(r),
+                r.object_id
+            );
+        }
+    }
+    if let Some(p) = &a.path {
+        *o += &format!("\n{}  {}\n", style.bold("PATH TO GC ROOT"), p.object);
+        match &p.steps {
+            None => *o += "  not in the dump, or not reachable from a GC root\n",
+            Some(steps) => {
+                for (k, st) in steps.iter().enumerate() {
+                    let obj = format!("{}  0x{:x}  (retained {})", object_label(&st.object), st.object.object_id, fmt_bytes(st.object.retained_bytes));
+                    if k == 0 {
+                        let kinds: Vec<String> = st.root_kinds.iter().map(kebab).collect();
+                        *o += &format!("  [{}] {obj}\n", kinds.join(", "));
+                    } else {
+                        *o += &format!("  {}↳ {} → {obj}\n", " ".repeat(k.min(12)), st.via.as_deref().unwrap_or("?"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn render_heap_text(
+    s: &HeapSummary,
+    gz: Option<&GzInfo>,
+    analysis: Option<&HeapAnalysis>,
+    label: &str,
+    opts: &CliOptions,
+    style: &Style,
+) -> String {
     let sections = heap_sections(opts);
     let mut o = String::new();
     let version = match s.version {
@@ -239,6 +436,10 @@ pub fn render_heap_text(s: &HeapSummary, gz: Option<&GzInfo>, label: &str, opts:
         }
     }
 
+    if let Some(a) = analysis {
+        render_analysis(&mut o, a, &sections, style);
+    }
+
     if sections.contains(&Section::Arrays) && !s.largest_arrays.is_empty() {
         let n = opts.limit.unwrap_or(10).min(s.largest_arrays.len());
         let rows = &s.largest_arrays[..n];
@@ -254,8 +455,9 @@ pub fn render_heap_text(s: &HeapSummary, gz: Option<&GzInfo>, label: &str, opts:
         let shown = opts.limit.unwrap_or(usize::MAX).min(s.threads.len());
         o += &format!("\n{}  {}{}\n", style.bold("THREADS"), s.threads.len(), if opts.verbose { "" } else { "  (top 5 frames each; -v for all)" });
         for t in &s.threads[..shown] {
+            let name = analysis.and_then(|a| a.thread_names.get(&t.serial)).map_or(String::new(), |n| format!("\"{n}\" · "));
             o += &format!(
-                "  serial {} · object 0x{:x} · {} frames · {} local refs\n",
+                "  {name}serial {} · object 0x{:x} · {} frames · {} local refs\n",
                 t.serial,
                 t.object_id,
                 t.frames.len(),

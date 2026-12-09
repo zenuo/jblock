@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T14:59:22.828Z",
+  "generated_at": "2026-12-09T15:11:08.216Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 234,
+    "cargo_passed": 240,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3140,13 +3140,48 @@
     {
       "id": "feat-094",
       "name": "Web + CLI: dominator tree, retained histogram, path to GC roots (M2)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:inspect_fields_strings_and_thread_names",
           "ok": true,
-          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+          "detail": "passed as inspect::tests::inspect_fields_strings_and_thread_names"
+        },
+        {
+          "name": "cargo:inspect_reference_names",
+          "ok": true,
+          "detail": "passed as inspect::tests::inspect_reference_names"
+        },
+        {
+          "name": "cargo:report_retained_by_class_and_pages",
+          "ok": true,
+          "detail": "passed as report::tests::report_retained_by_class_and_pages"
+        },
+        {
+          "name": "cargo:report_path_to_root_names_references",
+          "ok": true,
+          "detail": "passed as report::tests::report_path_to_root_names_references"
+        },
+        {
+          "name": "cargo:cli_heap_dominators_retained_and_path",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_dominators_retained_and_path"
+        },
+        {
+          "name": "cargo:cli_heap_keep_unreachable_and_gzip_paths",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_keep_unreachable_and_gzip_paths"
+        },
+        {
+          "name": "static:web: analysis after the summary when the estimate fits, retained table, dominator tree, path panel, degrade message",
+          "ok": true,
+          "detail": "web: analysis after the summary when the estimate fits, retained table, dominator tree, path panel, degrade message"
+        },
+        {
+          "name": "static:CLI sections / flags and README",
+          "ok": true,
+          "detail": "CLI sections / flags and README"
         }
       ]
     },

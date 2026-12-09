@@ -61,6 +61,10 @@ pub enum Section {
     Histogram,
     /// Heap dumps: largest arrays.
     Arrays,
+    /// Heap dumps: top of the dominator tree (feat-094).
+    Dominators,
+    /// Heap dumps: retained size by class.
+    Retained,
 }
 
 impl Section {
@@ -88,6 +92,8 @@ impl Section {
             "events" => Some(Self::Events),
             "histogram" => Some(Self::Histogram),
             "arrays" => Some(Self::Arrays),
+            "dominators" => Some(Self::Dominators),
+            "retained" => Some(Self::Retained),
             "all" => None, // handled by caller as expand-all
             _ => None,
         }
@@ -105,6 +111,8 @@ impl Section {
             Self::Events,
             Self::Histogram,
             Self::Arrays,
+            Self::Dominators,
+            Self::Retained,
         ]
     }
 }
@@ -175,7 +183,13 @@ pub fn render_text(analysis: &Analysis, source: &str, opts: &CliOptions) -> Stri
                 out.push_str(&render_threads(analysis, opts, &style));
             }
             // GC-only sections (rendered by `cli::gc`) and heap-only ones (`cli::heap`).
-            Section::Causes | Section::Pauses | Section::Events | Section::Histogram | Section::Arrays => {}
+            Section::Causes
+            | Section::Pauses
+            | Section::Events
+            | Section::Histogram
+            | Section::Arrays
+            | Section::Dominators
+            | Section::Retained => {}
         }
     }
     out

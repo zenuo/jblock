@@ -9,7 +9,7 @@
  */
 
 import init, { HeapSession } from "./wasm-heap/jblock_heap";
-import type { HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
+import type { HeapPhase, HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const workerScope = self as any;
@@ -27,8 +27,11 @@ function reply(msg: HeapWorkerResponse): void {
   workerScope.postMessage(msg);
 }
 
+/** Request id that progress / phase messages belong to (the source outlives `open`). */
+let currentId = 0;
+
 /** The `HeapSource` contract of `crates/jblock-heap/src/wasm.rs`. */
-function sourceFor(id: number, file: File) {
+function sourceFor(file: File) {
   const reader = new FileReaderSync();
   let last = 0;
   return {
@@ -44,7 +47,11 @@ function sourceFor(id: number, file: File) {
       const now = performance.now();
       if (now - last < PROGRESS_MS && done < total) return;
       last = now;
-      reply({ id, type: "progress", done, total });
+      reply({ id: currentId, type: "progress", done, total });
+    },
+    phase(name: HeapPhase): void {
+      last = 0;
+      reply({ id: currentId, type: "phase", phase: name });
     },
   };
 }
@@ -60,16 +67,34 @@ workerScope.onmessage = (event: MessageEvent<HeapWorkerRequest>) => {
     try {
       ready ??= init();
       await ready;
+      currentId = msg.id;
       switch (msg.type) {
         case "open": {
           session?.free();
           session = null;
-          session = HeapSession.open(sourceFor(msg.id, msg.file));
+          session = HeapSession.open(sourceFor(msg.file));
           reply({ id: msg.id, type: "ok", result: session.summary() });
           break;
         }
         case "histogram": {
           reply({ id: msg.id, type: "ok", result: requireSession().histogram(msg.query) });
+          break;
+        }
+        case "analyze": {
+          reply({ id: msg.id, type: "ok", result: requireSession().analyze(msg.keepUnreachable) });
+          break;
+        }
+        case "dominators": {
+          const result = requireSession().dominators(msg.parent ?? undefined, msg.offset, msg.limit);
+          reply({ id: msg.id, type: "ok", result });
+          break;
+        }
+        case "retained": {
+          reply({ id: msg.id, type: "ok", result: requireSession().retained(msg.query) });
+          break;
+        }
+        case "path": {
+          reply({ id: msg.id, type: "ok", result: requireSession().path(msg.index) });
           break;
         }
         default: {

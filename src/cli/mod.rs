@@ -53,6 +53,10 @@ pub struct CliOptions {
     pub grouping: GroupingMode,
     /// Include every GC event in JSON output.
     pub events: bool,
+    /// Heap dumps: keep unreachable objects in the dominator tree (U3).
+    pub keep_unreachable: bool,
+    /// Heap dumps: print the path from a GC root to this object id.
+    pub heap_path: Option<String>,
 }
 
 impl Default for CliOptions {
@@ -72,6 +76,8 @@ impl Default for CliOptions {
             kind: InputKindArg::Auto,
             grouping: GroupingMode::Auto,
             events: false,
+            keep_unreachable: false,
+            heap_path: None,
         }
     }
 }
@@ -634,5 +640,57 @@ mod tests {
         // A gzip-compressed GC log is still a GC log.
         let (_, out, _) = run_files(&["gc/g1-rotated-jdk21.log.1.gz"], CliOptions::default());
         assert!(out.contains("GC log: "), "{out}");
+    }
+
+    #[test]
+    fn cli_heap_dominators_retained_and_path() {
+        let path = hprof_temp("jdk21-live", None);
+        // JSON: analysis with dominators, retained rows and thread names.
+        let (code, out, err) = run_paths(vec![path.clone()], CliOptions { output: OutputFormat::Json, ..CliOptions::default() });
+        assert_eq!(code, CliExit::Ok, "{err}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let a = &v["analysis"];
+        assert_eq!(a["dominators"][0]["label"], "HeapWorkload");
+        assert!(a["retained"].as_array().unwrap().iter().any(|r| r["class_name"] == "HeapWorkload$Node" && r["retained_bytes"] == 240_000));
+        assert!(a["thread_names"].as_object().unwrap().values().any(|n| n == "jblock-worker-2"));
+        assert_eq!(a["summary"]["keep_unreachable"], false);
+        let text = |opts: CliOptions| run_paths(vec![path.clone()], CliOptions { color: ColorMode::Never, ..opts }).1;
+        let out = text(CliOptions { sections: vec![Section::Dominators, Section::Retained], limit: Some(5), ..CliOptions::default() });
+        assert!(out.contains("RETAINED BY CLASS  top 5") && out.contains("DOMINATOR TREE  top 5 of "), "{out}");
+        assert!(out.contains("class HeapWorkload  0x"), "{out}");
+        assert!(out.contains("unreachable objects (") && out.contains(") discarded"), "{out}");
+        // --path: the list head as seen in the JSON, via its id.
+        let node = v["analysis"]["dominators"].as_array().unwrap().iter().find(|r| r["class_name"] == "HeapWorkload$Node").unwrap();
+        let id = format!("0x{:x}", node["object_id"].as_u64().unwrap());
+        let out = text(CliOptions { sections: vec![Section::Summary], heap_path: Some(id.clone()), ..CliOptions::default() });
+        assert!(out.contains(&format!("PATH TO GC ROOT  {id}")) && out.contains("HeapWorkload$Node  0x"), "{out}");
+        assert!(out.lines().any(|l| l.trim_start().starts_with('[')), "root line: {out}");
+        // An unknown id is a warning (exit 1).
+        let (code, _, err) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Summary], heap_path: Some("0x10".into()), ..CliOptions::default() });
+        assert_eq!(code, CliExit::Problems);
+        assert!(err.contains("not in the dump"), "{err}");
+        // Summary-only runs skip the index entirely.
+        let (_, out, _) = run_paths(vec![path.clone()], CliOptions { output: OutputFormat::Json, sections: vec![Section::Summary, Section::Histogram], ..CliOptions::default() });
+        assert!(serde_json::from_str::<serde_json::Value>(&out).unwrap().get("analysis").is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cli_heap_keep_unreachable_and_gzip_paths() {
+        // -all dump: 1,000 unreachable Garbage objects kept on request.
+        let all = hprof_temp("jdk21-all", None);
+        let opts = CliOptions { output: OutputFormat::Json, sections: vec![Section::Dominators], limit: Some(10_000), ..CliOptions::default() };
+        let (_, out, _) = run_paths(vec![all.clone()], CliOptions { keep_unreachable: true, ..opts.clone() });
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["analysis"]["summary"]["keep_unreachable"], true);
+        assert!(v["analysis"]["dominators"].as_array().unwrap().iter().any(|r| r["class_name"] == "HeapWorkload$Garbage" && r["retained_bytes"] == 24_000));
+        let (_, out, _) = run_paths(vec![all.clone()], opts);
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(!v["analysis"]["dominators"].as_array().unwrap().iter().any(|r| r["class_name"] == "HeapWorkload$Garbage"));
+        std::fs::remove_file(all).unwrap();
+        // HotSpot -gz: index via a second inflate pass, names via the gzip block table.
+        let (code, out, err) = run_files(&["heap/jdk21-hotspot-gz.hprof.gz"], CliOptions { sections: vec![Section::Threads, Section::Dominators], color: ColorMode::Never, ..CliOptions::default() });
+        assert_eq!(code, CliExit::Ok, "{err}");
+        assert!(out.contains("\"main\" · serial 1") && out.contains("class HeapWorkload"), "{out}");
     }
 }

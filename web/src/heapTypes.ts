@@ -86,6 +86,23 @@ export interface GzInfo {
   hotspot_block_size: number | null;
 }
 
+/** Reference counts from the summary pass (feat-093). */
+export interface ReferenceStats {
+  estimated: number;
+  bound: number;
+}
+
+/** Memory needed by the dominator analysis (`estimate.rs`). */
+export interface MemoryEstimate {
+  objects: number;
+  references: number;
+  index_bytes: number;
+  index_peak_bytes: number;
+  dominator_peak_bytes: number;
+  resident_bytes: number;
+  peak_bytes: number;
+}
+
 /** `HeapSession.summary()`: everything except histogram rows. */
 export interface HeapSummary {
   version: HprofVersion;
@@ -104,6 +121,75 @@ export interface HeapSummary {
   threads: HeapThread[];
   histogram_rows: number;
   compressed: GzInfo | null;
+  references: ReferenceStats;
+  estimate: MemoryEstimate;
+  /** Memory budget of the loaded heap wasm (wasm32 3 GiB, wasm64 12 GiB). */
+  budget: number;
+  wasm64: boolean;
+}
+
+export type ObjKind = "instance" | "object-array" | "primitive-array" | "class";
+
+/** `HeapSession.analyze()` (feat-094). */
+export interface HeapAnalysis {
+  keep_unreachable: boolean;
+  objects: number;
+  references: number;
+  reachable_objects: number;
+  unreachable_objects: number;
+  unreachable_bytes: number;
+  total_bytes: number;
+  top_level: number;
+  memory_bytes: number;
+  /** Thread serial → Thread.name. */
+  thread_names: Record<string, string>;
+  random_access: boolean;
+}
+
+export interface ObjectRow {
+  index: number;
+  object_id: number;
+  class_name: string;
+  /** Class name for class objects, value for strings. */
+  label: string | null;
+  kind: ObjKind;
+  shallow_bytes: number;
+  retained_bytes: number;
+  children: number;
+}
+
+export interface ObjectPage {
+  total: number;
+  rows: ObjectRow[];
+}
+
+export interface RetainedRow {
+  class_name: string;
+  kind: RowKind;
+  count: number;
+  shallow_bytes: number;
+  retained_bytes: number;
+}
+
+export type RetainedSort = "retained" | "shallow" | "count" | "name";
+
+export interface RetainedQuery {
+  offset: number;
+  limit: number;
+  sort: RetainedSort;
+  descending: boolean;
+  filter: string;
+}
+
+export interface RetainedPage {
+  total: number;
+  rows: RetainedRow[];
+}
+
+export interface PathStep {
+  object: ObjectRow;
+  via: string | null;
+  root_kinds: RootKind[];
 }
 
 export type HistogramSort = "shallow" | "count" | "name";

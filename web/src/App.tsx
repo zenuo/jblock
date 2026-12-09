@@ -14,10 +14,17 @@ import { exportHtml } from "./export";
 import GcResults from "./GcResults";
 import type { GcReport, GroupingMode } from "./gcTypes";
 import GitHubLink from "./GitHubLink";
-import { cancelHeap, HeapCancelled, HeapWorkerCrashed, openHeapDump } from "./heapAnalyzer";
+import {
+  analyzeHeap,
+  cancelHeap,
+  HeapCancelled,
+  HeapWorkerCrashed,
+  openHeapDump,
+  type HeapPhase,
+} from "./heapAnalyzer";
 import { formatBytes } from "./heapFormat";
 import HeapResults from "./HeapResults";
-import type { HeapSummary } from "./heapTypes";
+import type { HeapAnalysis, HeapSummary } from "./heapTypes";
 import HelpModal, { HelpButton } from "./HelpModal";
 import { useI18n } from "./i18n";
 import {
@@ -73,7 +80,9 @@ export default function App() {
   // feat-090: one heap dump at a time, analyzed in its own worker.
   const [heapSummary, setHeapSummary] = useState<HeapSummary | null>(null);
   const [heapName, setHeapName] = useState("");
-  const [heapProgress, setHeapProgress] = useState<{ done: number; total: number } | null>(null);
+  const [heapProgress, setHeapProgress] = useState<{ done: number; total: number; phase: HeapPhase } | null>(null);
+  const [heapAnalysis, setHeapAnalysis] = useState<HeapAnalysis | null>(null);
+  const [heapAnalysisError, setHeapAnalysisError] = useState<string | null>(null);
   const [heapNotOpened, setHeapNotOpened] = useState<string[]>([]);
 
   const [helpOpen, setHelpOpen] = useState(false);
@@ -143,7 +152,28 @@ export default function App() {
     setHeapSummary(null);
     setHeapName("");
     setHeapNotOpened([]);
+    setHeapAnalysis(null);
+    setHeapAnalysisError(null);
   }, []);
+
+  const onHeapProgress = useCallback((done: number, total: number, phase: HeapPhase) => setHeapProgress({ done, total, phase }), []);
+
+  /** Errors of the heap worker: a dead worker takes the session (and summary) with it. */
+  const heapFailure = useCallback(
+    (e: unknown): boolean => {
+      if (e instanceof HeapCancelled) {
+        clearHeap();
+        return true;
+      }
+      if (e instanceof HeapWorkerCrashed) {
+        clearHeap();
+        setError(t("heap.crashed"));
+        return true;
+      }
+      return false;
+    },
+    [clearHeap, t],
+  );
 
   const runImport = useCallback(
     async (batch: ImportItem[], skipped: string[] = [], opts: { keepHeap?: boolean } = {}) => {
@@ -215,24 +245,55 @@ export default function App() {
       setError(null);
       // Opening replaces the worker's session, so the old summary goes too.
       clearHeap();
-      setHeapProgress({ done: 0, total: real.size });
+      setHeapProgress({ done: 0, total: real.size, phase: "summary" });
       setBusyPhase("heap");
       try {
-        const summary = await openHeapDump(real, (done, total) => setHeapProgress({ done, total }));
+        let summary: HeapSummary;
+        try {
+          summary = await openHeapDump(real, onHeapProgress);
+        } catch (e) {
+          if (!heapFailure(e)) setError(t("heap.failed", { error: e instanceof Error ? e.message : String(e) }));
+          return;
+        }
+        // `?heapBudget=<bytes>` lowers the budget (tests of the degrade path).
+        const override = Number(new URLSearchParams(window.location.search).get("heapBudget"));
+        if (override > 0 && override < summary.budget) summary = { ...summary, budget: override };
         setHeapSummary(summary);
         setHeapName(displayName(file));
         setHeapNotOpened(notOpened);
         setView("heap");
-      } catch (e) {
-        if (e instanceof HeapCancelled) return;
-        if (e instanceof HeapWorkerCrashed) setError(t("heap.crashed"));
-        else setError(t("heap.failed", { error: e instanceof Error ? e.message : String(e) }));
+        // Dominator analysis only when the estimate fits this build (D21).
+        if (summary.totals.objects > 0 && summary.estimate.peak_bytes <= summary.budget) {
+          try {
+            setHeapAnalysis(await analyzeHeap(false, onHeapProgress));
+          } catch (e) {
+            if (!heapFailure(e)) setHeapAnalysisError(e instanceof Error ? e.message : String(e));
+          }
+        }
       } finally {
         setHeapProgress(null);
         setBusyPhase(null);
       }
     },
-    [clearHeap, t],
+    [clearHeap, heapFailure, onHeapProgress, t],
+  );
+
+  /** Re-run the dominator tree with another unreachable-objects setting (U3). */
+  const reanalyzeHeap = useCallback(
+    async (keepUnreachable: boolean) => {
+      setBusyPhase("heap");
+      setHeapProgress({ done: 0, total: 1, phase: "dominators" });
+      try {
+        setHeapAnalysis(await analyzeHeap(keepUnreachable, onHeapProgress));
+        setHeapAnalysisError(null);
+      } catch (e) {
+        if (!heapFailure(e)) setHeapAnalysisError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setHeapProgress(null);
+        setBusyPhase(null);
+      }
+    },
+    [heapFailure, onHeapProgress],
   );
 
   const onRegroup = useCallback(async (mode: GroupingMode) => {
@@ -503,10 +564,16 @@ export default function App() {
               <div className="spinner" aria-hidden="true" />
               <p data-testid="loading-text">
                 {busyPhase === "heap" && heapProgress
-                  ? t("heap.progress", {
-                      done: formatBytes(heapProgress.done),
-                      total: formatBytes(heapProgress.total),
-                    })
+                  ? heapProgress.phase === "dominators"
+                    ? t("heap.phase.dominators")
+                    : t(
+                        heapProgress.phase === "index"
+                          ? "heap.phase.index"
+                          : heapProgress.phase === "link"
+                            ? "heap.phase.link"
+                            : "heap.progress",
+                        { done: formatBytes(heapProgress.done), total: formatBytes(heapProgress.total) },
+                      )
                   : busyPhase === "wasm"
                     ? t("app.loadingWasm")
                     : t("app.analyzing")}
@@ -515,6 +582,7 @@ export default function App() {
             {busyPhase === "heap" && heapProgress && (
               <>
                 <div
+                  hidden={heapProgress.phase === "dominators"}
                   className="loading-progress"
                   role="progressbar"
                   aria-valuemin={0}
@@ -718,7 +786,17 @@ export default function App() {
         />
       )}
 
-      {showHeap && heapSummary && <HeapResults key={heapName} summary={heapSummary} name={heapName} />}
+      {showHeap && heapSummary && (
+        <HeapResults
+          key={heapName}
+          summary={heapSummary}
+          name={heapName}
+          analysis={heapAnalysis}
+          analysisError={heapAnalysisError}
+          onReanalyze={(keep) => void reanalyzeHeap(keep)}
+          busy={busy}
+        />
+      )}
 
       {showThread && analysis && (
         <Results
