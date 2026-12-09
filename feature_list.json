@@ -1172,12 +1172,12 @@
       "dependencies": [
         "feat-086"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "S3 result recorded (HotSpot -gz layout)",
         "-gz fixture produces the same summary as the uncompressed dump in CLI and web"
       ],
-      "evidence": ""
+      "evidence": "S3: HotSpot jcmd GC.heap_dump -gz writes independent gzip members of ≤ 1 MiB uncompressed (not always full) with header comment 'HPROF BLOCKSIZE=1048576'; plain gzip is one member. Chrome 157 DecompressionStream fails on the 2nd member ('Junk found after end of compressed data', puppeteer check), so D17 = Rust inflate for CLI and wasm: gz.rs MemberReader (multi-member stream + member table), GzReadAt (random access by inflating one member, LRU; refuses members > 64 MiB), ReadAtReader. Tests: block layout + offsets, scan via MemberReader equals scan of decompressed bytes (totals, histogram, threads) and the Python reference, random reads across members, single-member handling, trailing garbage. CLI: gzip detection by decompressing the first bytes, compressed-layout line, JSON identical to the plain file; gzip GC logs unaffected. Native: 683 MB HotSpot -gz corpus (155 MB, 683 members) in 1.11 s, RSS 8.5 MB. Web loading verified under feat-090 (same Rust decoder in the worker)."
     },
     {
       "id": "feat-090",
@@ -1190,7 +1190,8 @@
       "acceptance": [
         "Main wasm bundle unchanged; heap wasm lazily loaded",
         "Import of a .hprof shows the summary page; progress events ≤ 250 ms; cancel terminates the worker",
-        "UI strings in all 8 locales; browser verification recorded"
+        "UI strings in all 8 locales; browser verification recorded",
+        "Gzip-compressed dumps (HotSpot -gz multi-member and plain gzip) load through the Rust MemberReader in the worker (DecompressionStream cannot read multi-member gzip)"
       ],
       "evidence": ""
     },

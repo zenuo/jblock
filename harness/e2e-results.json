@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T13:53:21.773Z",
+  "generated_at": "2026-12-09T13:58:03.355Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 215,
+    "cargo_passed": 220,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -2965,13 +2965,38 @@
     {
       "id": "feat-089",
       "name": "Gzip-compressed HPROF (S3 + D17)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:gz_hotspot_block_layout",
           "ok": true,
-          "detail": "skipped (status=planned); 2 acceptance criteria recorded"
+          "detail": "passed as gz::tests::gz_hotspot_block_layout"
+        },
+        {
+          "name": "cargo:gz_scan_matches_reference",
+          "ok": true,
+          "detail": "passed as gz::tests::gz_scan_matches_reference"
+        },
+        {
+          "name": "cargo:gz_random_access_on_block_compressed_dump",
+          "ok": true,
+          "detail": "passed as gz::tests::gz_random_access_on_block_compressed_dump"
+        },
+        {
+          "name": "cargo:gz_trailing_garbage_and_non_gzip",
+          "ok": true,
+          "detail": "passed as gz::tests::gz_trailing_garbage_and_non_gzip"
+        },
+        {
+          "name": "cargo:cli_heap_gzip_inputs",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_gzip_inputs"
+        },
+        {
+          "name": "static:S3 recorded; multi-member decoder with member table + block random access",
+          "ok": true,
+          "detail": "S3 recorded; multi-member decoder with member table + block random access"
         }
       ]
     },
@@ -2984,7 +3009,7 @@
         {
           "name": "pending",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
         }
       ]
     },

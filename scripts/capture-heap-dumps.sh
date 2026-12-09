@@ -16,6 +16,7 @@
 #       MB is the leak scale (jblock.scaleMB); dumps come out ~2x larger:
 #       100 ≈ 0.2 GB / 3.8 M objects, 512 ≈ 0.7 GB / 13 M, 2048 ≈ 2.6 GB / 49 M. Uncompressed, written to $JBLOCK_HEAP_CORPUS
 #       (default ~/.cache/jblock-heap-corpus). Never commit these.
+#       JBLOCK_HEAP_GZ=1 also writes corpus-<MB>m.hprof.gz with GC.heap_dump -gz=1.
 #
 # JDKs: JAVA_HOME (or PATH) for JDK 21; JAVA8_HOME, else `mise where java@temurin-8`.
 
@@ -119,6 +120,11 @@ case "$mode" in
         -Djblock.bigArrays=20 -Djblock.threads=32 -Djblock.garbage=0
       rm -f "$out"
       "$JCMD21" "$PID" GC.heap_dump "$out" >/dev/null
+      if [[ "${JBLOCK_HEAP_GZ:-0}" == 1 ]]; then
+        rm -f "$out.gz"
+        "$JCMD21" "$PID" GC.heap_dump -gz=1 "$out.gz" >/dev/null
+        report "$out.gz"
+      fi
       "$JCMD21" "$PID" GC.class_histogram >"$CORPUS/corpus-${mb}m.histo.txt"
       stop_workload
       report "$out"

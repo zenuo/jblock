@@ -545,7 +545,10 @@ mod tests {
         if let Some(k) = keep {
             data.truncate(k);
         }
-        let path = std::env::temp_dir().join(format!("jblock-cli-{}-{name}-{}.hprof", std::process::id(), keep.unwrap_or(0)));
+        // Unique per call: tests run in parallel and delete their files.
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("jblock-cli-{}-{seq}-{name}-{}.hprof", std::process::id(), keep.unwrap_or(0)));
         std::fs::write(&path, &data).unwrap();
         path
     }
@@ -606,5 +609,30 @@ mod tests {
         let (code, out, _) = run_paths(vec![path.clone()], CliOptions { quiet: true, ..CliOptions::default() });
         assert_eq!((code, out.as_str()), (CliExit::Ok, ""));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cli_heap_gzip_inputs() {
+        // HotSpot `jcmd GC.heap_dump -gz=1` output (multi-member) and plain `gzip -9n`.
+        let (code, out, err) = run_files(&["heap/jdk21-hotspot-gz.hprof.gz"], CliOptions::default());
+        assert_eq!(code, CliExit::Ok, "{err}");
+        assert!(out.contains("compressed: 1.4 MB · HotSpot -gz blocks of 1.0 MB · "), "{out}");
+        assert!(out.contains("CLASS HISTOGRAM") && out.contains("HeapWorkload$Node"), "{out}");
+        let (code, out, _) = run_files(&["heap/jdk21-live.hprof.gz"], CliOptions::default());
+        assert_eq!(code, CliExit::Ok);
+        assert!(out.contains("· gzip · 1 member(s)"), "{out}");
+        // Same JSON as the decompressed file.
+        let plain = hprof_temp("jdk21-live", None);
+        let json = |files: Vec<PathBuf>| run_paths(files, CliOptions { output: OutputFormat::Json, ..CliOptions::default() }).1;
+        let mut a: serde_json::Value = serde_json::from_str(&json(vec![plain.clone()])).unwrap();
+        let mut b: serde_json::Value = serde_json::from_str(&json(vec![fixture("heap/jdk21-live.hprof.gz")])).unwrap();
+        assert_eq!(a["file_bytes"], b["file_bytes"]);
+        a["file_bytes"] = 0.into();
+        b["file_bytes"] = 0.into();
+        assert_eq!(a, b);
+        std::fs::remove_file(plain).unwrap();
+        // A gzip-compressed GC log is still a GC log.
+        let (_, out, _) = run_files(&["gc/g1-rotated-jdk21.log.1.gz"], CliOptions::default());
+        assert!(out.contains("GC log: "), "{out}");
     }
 }

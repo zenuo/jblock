@@ -1914,6 +1914,24 @@ FEATURE_CHECKS["feat-088"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-089"] = {
+  cargo: [
+    "gz_hotspot_block_layout",
+    "gz_scan_matches_reference",
+    "gz_random_access_on_block_compressed_dump",
+    "gz_trailing_garbage_and_non_gzip",
+    "cli_heap_gzip_inputs",
+  ],
+  static: [
+    () => ({
+      ok:
+        contains("docs/design/hprof-large-file-performance.md", "HPROF BLOCKSIZE=1048576") &&
+        containsAll("crates/jblock-heap/src/gz.rs", ["pub struct MemberReader", "pub struct GzReadAt", "MAX_MEMBER_BYTES"]),
+      detail: "S3 recorded; multi-member decoder with member table + block random access",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

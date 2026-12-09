@@ -49,7 +49,7 @@
 | D14 | wasm64 | 作为可选的第二个产物；运行时检测，且预估峰值超过 wasm32 预算时才加载。代码里不为此写 `cfg` 分支（遵守 D03–D07 的显式整数宽度） | 放弃时 B 档并入 C 档（改走 CLI），A 档不受影响 | S1 的结果；Safari 27.3 稳定版发布 |
 | D15 | 并发 | 单线程，但扫描器可以按 `HEAP_DUMP_SEGMENT` 切分，visitor 的结果可合并（直方图相加，id 列表归并） | 以后加多 Worker 分段扫描，不需要改数据结构。SharedArrayBuffer（需要 COOP/COEP）不在本期 | M1/M2 基准显示 Pass 1 受 CPU 限制而非 I/O |
 | D16 | Worker 协议 | `HeapSession` 的状态留在 wasm 内（沿用 `GcSession` 的模式），UI 分页拉取。消息带协议版本，进度事件间隔不超过 250 ms，取消直接 terminate | 内部协议，随时可以调整 | — |
-| D17 | `.gz` 输入 | 在适配器层处理：如果头部带分块随机访问标记（据称 HotSpot `-gz` 写入 `HPROF BLOCKSIZE`，**S3 验证**），就建块偏移表做随机访问；否则用 `DecompressionStream` 解压到 OPFS | 两种方式都只是 D01 的适配器 | S3 的结果 |
+| D17 | `.gz` 输入 | **S3 结论**：HotSpot `-gz` 写的是多个独立 gzip member，每个最多 1 MiB 未压缩数据（并不总是满 1 MiB），首个头部带注释 `HPROF BLOCKSIZE=1048576`；普通 `gzip` 是单个 member。**Chrome 的 `DecompressionStream` 读到第二个 member 就报错**（"Junk found after end of compressed data"），因此统一在 Rust 中解压（flate2 纯 Rust 后端，CLI 与 wasm 共用）：`MemberReader` 逐 member 解压并记录各 member 的压缩 / 未压缩偏移；`GzReadAt` 基于该表只解压目标 member，实现块压缩 dump 的随机访问；单个 member 超过 64 MiB（大文件的普通 gzip）时拒绝随机访问，只能顺序读或解压到 OPFS | 两种方式都只是 D01 的适配器 | M2 需要对普通 gzip 做随机访问时（OPFS 落盘） |
 | D18 | 索引缓存 | 存在 OPFS 中，**可以随时丢弃**。缓存键 = 文件名 + 大小 + mtime + 前 1 MiB 的 SHA-256（复用 `web/src/sha256.ts`），并带格式版本号，版本不匹配就重建 | 缓存失效的唯一代价是重新解析 | — |
 | D19 | CLI 导出索引 `.jbidx` | 与 D18 使用同一格式，标记为**实验性**：不承诺兼容，版本不符时拒绝打开并提示重新生成 | 不承诺兼容就仍是双向门 | 用户开始跨版本保存或分享 `.jbidx` 时，再决定是否承诺兼容（届时变为单向门，需要单独评审） |
 | D20 | 基本类型数组 | Pass 1 只记录偏移和长度，不读内容。需要时（字符串值、OQL）通过 `ReadAt` 读取 | 以后要缓存某些内容（比如字符串去重分析）时，再加一个 visitor | — |

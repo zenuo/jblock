@@ -4,6 +4,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+use std::io::BufReader;
+
+use jblock_heap::gz::{is_gzip, parse_gzip_header, MemberReader};
 use jblock_heap::hprof::scan_read;
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
@@ -12,25 +15,48 @@ use super::{CliExit, CliOptions, OutputFormat, Section, Style};
 /// Read size for the streaming scan (S2: 16 MiB chunks, feat-087).
 const CHUNK: usize = 16 << 20;
 
-/// Whether `path` starts with the HPROF magic.
-pub fn is_hprof_file(path: &Path) -> io::Result<bool> {
-    let mut head = [0u8; 13];
-    let mut file = File::open(path)?;
-    let mut n = 0;
-    while n < head.len() {
-        match file.read(&mut head[n..])? {
-            0 => break,
-            k => n += k,
-        }
-    }
-    Ok(&head[..n] == b"JAVA PROFILE ")
+const MAGIC: &[u8] = b"JAVA PROFILE ";
+
+fn read_head(mut r: impl Read, n: usize) -> io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(n);
+    r.by_ref().take(n as u64).read_to_end(&mut head)?;
+    Ok(head)
 }
 
-pub fn summarize_file(path: &Path) -> io::Result<HeapSummary> {
-    let file = File::open(path)?;
+/// Whether `path` is an HPROF dump, plain or gzip-compressed (feat-089).
+pub fn is_hprof_file(path: &Path) -> io::Result<bool> {
+    let head = read_head(File::open(path)?, MAGIC.len())?;
+    if is_gzip(&head) {
+        let inner = read_head(MemberReader::new(BufReader::new(File::open(path)?)), MAGIC.len());
+        return Ok(inner.map(|h| h == MAGIC).unwrap_or(false));
+    }
+    Ok(head == MAGIC)
+}
+
+/// How a gzip-compressed dump was stored.
+pub struct GzInfo {
+    pub compressed_bytes: u64,
+    pub members: usize,
+    pub hotspot_block_size: Option<u32>,
+}
+
+pub fn summarize_file(path: &Path) -> io::Result<(HeapSummary, Option<GzInfo>)> {
     let mut builder = SummaryBuilder::new(SummaryOptions::default());
-    let outcome = scan_read(file, CHUNK, &mut builder)?;
-    Ok(builder.finish(&outcome))
+    let head = read_head(File::open(path)?, 4096)?;
+    if !is_gzip(&head) {
+        let outcome = scan_read(File::open(path)?, CHUNK, &mut builder)?;
+        return Ok((builder.finish(&outcome), None));
+    }
+    let file = File::open(path)?;
+    let compressed_bytes = file.metadata()?.len();
+    let mut reader = MemberReader::new(BufReader::with_capacity(1 << 20, file));
+    let outcome = scan_read(&mut reader, CHUNK, &mut builder)?;
+    let info = GzInfo {
+        compressed_bytes,
+        members: reader.members().len(),
+        hotspot_block_size: parse_gzip_header(&head).and_then(|h| h.hotspot_block_size),
+    };
+    Ok((builder.finish(&outcome), Some(info)))
 }
 
 /// Heap sections shown when the user did not pass `--section`.
@@ -47,7 +73,7 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
     let mut exit = CliExit::Ok;
     for path in &opts.files {
         let label = path.display().to_string();
-        let summary = match summarize_file(path) {
+        let (summary, gz) = match summarize_file(path) {
             Ok(s) => s,
             Err(e) => {
                 let _ = writeln!(err, "error: failed to read {label}: {e}");
@@ -70,7 +96,7 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
             );
             exit = CliExit::Problems;
         }
-        summaries.push((label, summary));
+        summaries.push((label, summary, gz));
     }
     if opts.quiet {
         return exit;
@@ -80,14 +106,18 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
             let r = if summaries.len() == 1 {
                 serde_json::to_writer_pretty(&mut *out, &summaries[0].1)
             } else {
-                let all: Vec<&HeapSummary> = summaries.iter().map(|(_, s)| s).collect();
+                let all: Vec<&HeapSummary> = summaries.iter().map(|(_, s, _)| s).collect();
                 serde_json::to_writer_pretty(&mut *out, &all)
             };
             r.map_err(io::Error::from).and_then(|()| writeln!(out))
         }
         OutputFormat::Text => {
             let style = Style::from_opts(opts);
-            let text: String = summaries.iter().map(|(label, s)| render_heap_text(s, label, opts, &style)).collect::<Vec<_>>().join("\n");
+            let text: String = summaries
+                .iter()
+                .map(|(label, s, gz)| render_heap_text(s, gz.as_ref(), label, opts, &style))
+                .collect::<Vec<_>>()
+                .join("\n");
             write!(out, "{text}")
         }
     };
@@ -148,7 +178,7 @@ fn kebab<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-pub fn render_heap_text(s: &HeapSummary, label: &str, opts: &CliOptions, style: &Style) -> String {
+pub fn render_heap_text(s: &HeapSummary, gz: Option<&GzInfo>, label: &str, opts: &CliOptions, style: &Style) -> String {
     let sections = heap_sections(opts);
     let mut o = String::new();
     let version = match s.version {
@@ -163,6 +193,13 @@ pub fn render_heap_text(s: &HeapSummary, label: &str, opts: &CliOptions, style: 
         utc(s.timestamp_ms),
         fmt_bytes(s.file_bytes)
     );
+    if let Some(g) = gz {
+        let layout = match g.hotspot_block_size {
+            Some(b) => format!("HotSpot -gz blocks of {}", fmt_bytes(b as u64)),
+            None => "gzip".to_string(),
+        };
+        o += &format!("compressed: {} · {layout} · {} member(s)\n", fmt_bytes(g.compressed_bytes), group(g.members as u64));
+    }
     if let Some(e) = &s.error {
         o += &format!("{} stopped early: {e}\n", style.sev_mark("warning"));
     } else if let Some(t) = &s.truncated {
