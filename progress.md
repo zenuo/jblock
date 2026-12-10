@@ -2,7 +2,7 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-10 (MAT comparison + alignment: commit 53d36e8)
+**Last Updated:** 2026-12-10 (MAT comparison + alignment)
 **Active Feature:** HPROF heap dump analysis — feat-083 … feat-096 all done (plan `docs/design/hprof-large-file-performance.md`)
 
 ### What's Done
@@ -20,9 +20,8 @@
 
 ### What's Next
 
-1. Decide the class-object shallow convention (MAT: static fields only; jblock: + java.lang.Class mirror) — the only remaining difference to MAT (design doc §5.6).
-2. Publish: push `main`, then tag `v0.1.0` to exercise the new release job (both outward-facing; not done).
-3. M4 only if real dumps need it: OPFS index cache, `.jbidx`, dominators in a separate worker, multi-worker scanning; OQL / object inspector / OOM correlation belong to a separate feature-layer design.
+1. Publish: push `main`, then tag `v0.1.0` to exercise the new release job (both outward-facing; not done).
+2. M4 only if real dumps need it: OPFS index cache, `.jbidx`, dominators in a separate worker, multi-worker scanning; OQL / object inspector / OOM correlation belong to a separate feature-layer design.
 
 ### Decisions Made
 
@@ -35,7 +34,7 @@
 
 ### Unresolved Risks
 
-- Eclipse MAT 1.17 comparison done locally (2026-12-10, design doc §5.6): identical dominator trees on both fixtures; MAT stays out of the repo gates (~/.cache/jblock-mat, re-run with scripts/compare-with-mat.py).
+- Eclipse MAT 1.17 comparison (2026-12-10, design doc §5.6): JDK 8 identical for every object, JDK 21 identical except 9 objects where jblock follows the JVM's JDK 15+ field layout; class objects now follow MAT (static fields only). MAT's exports are committed fixtures checked by `dominators_match_eclipse_mat`.
 - The release job has only been dry-run locally; the first real tag will be its first run. The CI wasm64 step needs nightly (continue-on-error).
 - Browser verification scripts live in /tmp/jblock-browser (puppeteer-core), not in the repo gates; large-corpus numbers come from local runs (~/.cache/jblock-heap-corpus, never committed).
 - Main JS bundle +68 kB vs before the heap work (heap UI + 8-locale catalog are not lazy-loaded).

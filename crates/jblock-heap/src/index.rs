@@ -579,11 +579,6 @@ where
     let mut class_of = column("object classes", n, NONE)?;
     let mut shallow8 = column("shallow sizes", n, 0u32)?;
     let mut out_start = column("reference offsets", n + 1, 0u32)?;
-    let mirror_bytes = col
-        .symbols
-        .class_id_by_raw_name("java/lang/Class")
-        .and_then(|c| facts.instance_size.get(&c).copied())
-        .unwrap_or_else(|| size_model.instance(0));
     // Stack locals hang off their thread object (as in Eclipse MAT), so a
     // thread retains what only its stack keeps alive.
     let mut thread_of_serial: crate::util::SerialMap<u32> = Default::default();
@@ -639,7 +634,9 @@ where
                     .iter()
                     .map(|s| if s.ty == BasicType::Object { size_model.reference as u64 } else { s.ty.size(id_size) as u64 })
                     .sum();
-                (class_class, mirror_bytes + statics, 4 + static_refs)
+                // Class objects count their static fields only, as in Eclipse MAT
+                // (U3, design doc §5.6); the Class mirror itself is not included.
+                (class_class, statics, 4 + static_refs)
             }
         };
         class_of[i] = class;

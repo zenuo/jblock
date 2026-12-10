@@ -174,16 +174,17 @@ crates/jblock-heap/
 | 基本类型数组在 HPROF 中没有类引用，jblock 原先没有 `int[]` → 类 `[I` 的边，8 个基本类型数组类因此被判为不可达 | **改为与 MAT 一致**：基本类型数组指向对应的数组类对象 |
 | 字段布局：MAT 按"每个父类的字段块按引用宽度对齐后再放子类字段"计算（JDK ≤ 14 的布局），jblock 原先一律按 JDK 15+ 的紧凑布局 | 改为**按 JDK 判断**：dump 中存在 JDK 15 引入的 `java.lang.invoke.MethodHandles$Lookup$ClassOption` 时用紧凑布局，否则用旧布局。JVM 自带直方图证实：JDK 8 的 `Permissions` 为 32 B（MAT 对），JDK 21 为 24 B（jblock 对，MAT 仍按 32 B） |
 
-修正后的结果：
+最后一处差异是**类对象的 shallow size**：MAT 只计静态字段（按 8 字节对齐，没有静态字段的类为 0 B），jblock 原先另加 `java.lang.Class` 镜像实例本身（JDK 21 约 72 B，JDK 8 约 64 B，更接近 JVM 实际的约 124 B/个）。**评审决定（2026-12-10）：改为与 MAT 一致**。基本类型的镜像（`int.class` 等）在 HPROF 中是普通实例，按实例大小计，与 MAT 相同。
 
-| | JDK 21 | JDK 8 |
+最终结果：
+
+| | JDK 21（46,173 个对象） | JDK 8（29,352 个对象） |
 | --- | --- | --- |
 | 对象集合 | 完全相同（MAT 只多一个地址为 0x0 的伪对象 `<system class loader>`） | 同左 |
-| 实例 / 数组 shallow | 除 5 个实例外全部相同；这 5 个中 3 个 jblock 与 JVM 一致、MAT 不一致（紧凑布局），2 个（`FinalizerThread`、`InnocuousThread`）两边都偏小（JVM 注入字段） | 全部相同 |
-| 类对象 shallow | jblock = MAT + 72 B（全部 582 个） | jblock = MAT + 64 B（全部 633 个） |
-| 扣除类对象约定后的 retained | 46,164 / 46,173 相同，其余 9 个全部由上面 5 个实例的布局差异解释 | **29,352 / 29,352 全部相同** |
+| shallow | 除 5 个实例外全部相同：3 个 jblock 与 JVM 一致而 MAT 不一致（JDK 15+ 紧凑布局），2 个（`FinalizerThread`、`InnocuousThread`）两边都偏小（JVM 注入字段） | **全部相同** |
+| retained | 46,164 相同；其余 9 个全部由上述 5 个实例及支配它们的对象解释 | **全部相同** |
 
-结论：支配树（每个对象的 idom）与 MAT 一致；数值差异只来自两个大小约定。仍不同的约定是**类对象的 shallow size**：MAT 只计静态字段（没有静态字段的类为 0 B），jblock 另加 `java.lang.Class` 镜像实例本身（JDK 21 约 72 B，JDK 8 约 64 B）。JVM 实际的镜像更大（JDK 21 直方图平均约 124 B/个），所以 jblock 的数字更接近真实占用，但与 MAT 不完全一致（U3）。
+结论：支配树与 MAT 一致；与 MAT 的数值差异只剩 JDK 15+ 字段布局一处，而这一处 jblock 与 JVM 实测一致。MAT 导出的逐对象数据已作为夹具入库（`tests/fixtures/heap/*.mat.csv.gz`），`dominators_match_eclipse_mat` 测试在 CI 中逐对象比对，不需要安装 MAT。
 
 ## 6. 里程碑
 

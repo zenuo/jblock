@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-09T23:47:37.476Z",
+  "generated_at": "2026-12-10T00:02:23.957Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 96,
     "pass": 96,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 241,
+    "cargo_passed": 242,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3111,6 +3111,11 @@
           "name": "cargo:summary_field_layout_follows_the_jdk",
           "ok": true,
           "detail": "passed as summary::tests::summary_field_layout_follows_the_jdk"
+        },
+        {
+          "name": "cargo:dominators_match_eclipse_mat",
+          "ok": true,
+          "detail": "passed as dominator::tests::dominators_match_eclipse_mat"
         },
         {
           "name": "static:iterative LT/Semi-NCA dominators, retained sizes, BFS root paths, keep_unreachable option (U3)",

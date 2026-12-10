@@ -283,3 +283,61 @@ fn dominators_unreachable_discarded_or_kept() {
     });
     assert_eq!(by_kind.get(&true), Some(&1), "one seed per unreachable component");
 }
+
+/// Per-object shallow / retained sizes exported by Eclipse MAT 1.17 (OQL CSV,
+/// see scripts/compare-with-mat.py), keyed by address.
+fn mat_sizes(name: &str) -> HashMap<u64, (u64, u64)> {
+    let text = String::from_utf8(fixture(name)).unwrap();
+    text.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut f = l.split(',');
+            let addr = u64::from_str_radix(f.next()?.trim_start_matches("0x"), 16).ok()?;
+            Some((addr, (f.next()?.parse().ok()?, f.next()?.parse().ok()?)))
+        })
+        .collect()
+}
+
+#[test]
+fn dominators_match_eclipse_mat() {
+    // JDK 21: MAT pads every superclass's field block (the JDK ≤ 14 layout); the
+    // JVM packs them (JDK 15+). These objects differ for that reason only, and
+    // jblock's shallow sizes equal the JVM's own histogram (summary tests).
+    let jdk21_layout: HashMap<u64, i64> = [
+        (0xfd66d470, -24), // LazyCodeSourcePermissionCollection (shallow 24 vs MAT 32)
+        (0xfd66d760, -24), // ProtectionDomain (dominates the three collections)
+        (0xfd66d4f0, -16), // Permissions (shallow 24 vs MAT 32)
+        (0xfd669f28, -8),  // Finalizer$FinalizerThread
+        (0xfd66d2e0, -8),  // InnocuousThread
+        (0xfd66d608, -8),  // BasicPermissionCollection (shallow 24 vs MAT 32)
+        (0xfd66d508, -8),  // ConcurrentHashMap ┐ dominate BasicPermissionCollection
+        (0xfd66d660, -8),  // Node[]            │
+        (0xfd66d6b0, -8),  // Node              ┘
+    ]
+    .into_iter()
+    .collect();
+    for (dump, mat_csv, allowed) in [
+        ("jdk21-live.hprof.gz", "jdk21-live.mat.csv.gz", jdk21_layout),
+        ("jdk8-live.hprof.gz", "jdk8-live.mat.csv.gz", HashMap::new()),
+    ] {
+        let ix = index_of_bytes(&fixture(dump), &IndexOptions::default()).unwrap();
+        let dt = compute_dominators(&ix, AnalysisOptions::default()).unwrap();
+        let mat = mat_sizes(mat_csv);
+        let mut checked = 0;
+        for (&addr, &(shallow, retained)) in &mat {
+            if addr == 0 {
+                continue; // MAT's pseudo <system class loader>
+            }
+            let i = ix.ids.index_of(addr).unwrap_or_else(|| panic!("{dump}: {addr:#x} not indexed"));
+            assert!(dt.included(i), "{dump}: {addr:#x} reachable in MAT");
+            let delta = dt.retained(i) as i64 - retained as i64;
+            assert_eq!(delta, allowed.get(&addr).copied().unwrap_or(0), "{dump}: retained of {addr:#x} {}", ix.class_name(i));
+            if !allowed.contains_key(&addr) {
+                assert_eq!(ix.shallow(i), shallow, "{dump}: shallow of {addr:#x} {}", ix.class_name(i));
+            }
+            checked += 1;
+        }
+        // Same analyzed object set: everything jblock keeps is in MAT's export.
+        assert_eq!(checked as u64, dt.reachable_objects, "{dump}");
+    }
+}

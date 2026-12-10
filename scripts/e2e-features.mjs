@@ -1999,6 +1999,7 @@ FEATURE_CHECKS["feat-092"] = {
     "dominators_fixture_workload_retained_sizes",
     "dominators_unreachable_discarded_or_kept",
     "summary_field_layout_follows_the_jdk",
+    "dominators_match_eclipse_mat",
   ],
   static: [
     () => ({

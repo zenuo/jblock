@@ -31,8 +31,9 @@ use crate::util::{FastMap, SerialMap};
 /// Known blind spots (shared with Eclipse MAT): fields the VM injects into a
 /// few JDK classes (`ClassLoader`, `Module`, `MemberName`, …) and `@Contended`
 /// padding (JDK 8 `Thread`: 120 B here vs 376 B in the VM) are not in the
-/// dump, so those instances come out smaller; `java.lang.Class` mirror sizes
-/// are a floor and array-class mirrors are not dumped at all.
+/// dump, so those instances come out smaller. Class objects count their static
+/// fields only, like MAT (the `java.lang.Class` mirror itself, ~100 B in the
+/// VM, is left out), and array-class mirrors are not dumped at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct SizeModel {
     pub compressed_oops: bool,
@@ -520,14 +521,16 @@ impl SummaryBuilder {
         let primitive_mirrors = self.instances.get(&class_class).map_or(0, |st| st.count);
         let classes = self.shapes.len() as u64 + primitive_mirrors;
         if classes > 0 {
-            let mirror = self.instance_size(class_class, &m, &mut memo);
+            // Class objects count their static fields only (8-byte aligned), as in
+            // Eclipse MAT (U3, design doc §5.6). Primitive mirrors (int.class …) are
+            // dumped as plain java.lang.Class instances and keep their instance size.
             let statics: u64 = self
                 .shapes
                 .values()
-                .map(|s| s.static_refs as u64 * m.reference as u64 + s.static_prim_bytes as u64)
+                .map(|s| (s.static_refs as u64 * m.reference as u64 + s.static_prim_bytes as u64).div_ceil(8) * 8)
                 .sum();
-            // Mirrors also carry VM-injected fields HPROF does not list: a floor.
-            let shallow = classes * mirror + statics;
+            let mirrors = primitive_mirrors * self.instance_size(class_class, &m, &mut memo);
+            let shallow = statics + mirrors;
             totals.classes = classes;
             totals.shallow_bytes += shallow;
             histogram.push(HistogramRow {

@@ -13,6 +13,8 @@ tests decompress them in memory.
 | `jdk21-hotspot-gz.hprof.gz` | Temurin 21, `jcmd GC.heap_dump -gz=1` | HotSpot's own compression, **not** re-gzipped: gzip members with the header comment `HPROF BLOCKSIZE=1048576`, each holding a 1 MiB uncompressed block |
 | `jdk8-live.hprof.gz` | Temurin 8u512, `jcmd GC.heap_dump` | Also `JAVA PROFILE 1.0.2`: modern HotSpot always writes segmented dumps. 1.0.1 (single `HEAP_DUMP` record) is covered by converting a fixture in tests |
 | `jdk8-live.histo.txt` | Temurin 8u512, `jcmd GC.class_histogram` | |
+| `*.counts.json` | `scripts/hprof-ref.py` | Independent reference counts (records, objects, reference edges) |
+| `jdk21-live.mat.csv.gz`, `jdk8-live.mat.csv.gz` | Eclipse MAT 1.17 OQL export | Per-object address, shallow and retained size; `dominators_match_eclipse_mat` compares jblock against them (see `scripts/compare-with-mat.py`) |
 
 ## Workload shape (exact counts tests may assert)
 

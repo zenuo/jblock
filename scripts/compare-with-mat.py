@@ -13,10 +13,11 @@ Local check (MAT is not part of the repo gates). Steps:
        cargo run --release -p jblock-heap --example retained_csv -- DUMP.hprof > jblock.csv
   3. python3 -I scripts/compare-with-mat.py Query_Command2.csv jblock.csv
 
-Reports object-set differences, shallow / retained equality per kind, and
-whether the retained differences are fully explained by the two known size
-conventions (class objects: MAT counts static fields only, jblock adds the
-java.lang.Class mirror; see docs/design/hprof-large-file-performance.md §5.6).
+Reports object-set differences, shallow / retained equality per kind, and the
+retained differences that remain (class objects follow MAT's convention, so the
+"class-mirror" adjustment is 0; on JDK 15+ dumps a few objects differ because
+MAT assumes the JDK ≤ 14 field layout — design doc §5.6). To refresh the
+committed fixtures: gzip -9 -n the MAT CSV to tests/fixtures/heap/<dump>.mat.csv.gz.
 """
 
 import collections
