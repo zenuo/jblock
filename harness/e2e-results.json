@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T09:09:09.349Z",
+  "generated_at": "2026-12-10T09:11:56.270Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 100,
@@ -3284,7 +3284,7 @@
         {
           "name": "pending",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
         }
       ]
     }

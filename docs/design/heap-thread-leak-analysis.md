@@ -1,6 +1,6 @@
 # 堆转储：线程与内存泄漏分析（参照 Eclipse MAT）— 设计
 
-> 状态：**草案，待评审**（2026-12-10）。任务拆分见 §7 与 `feature_list.json` 的 `feat-097` – `feat-100`（登记为 planned）。
+> 状态：**已评审**（2026-12-10，§8 已定）。任务拆分见 §7 与 `feature_list.json` 的 `feat-097` – `feat-100`（登记为 planned）。
 >
 > 前置：`docs/design/hprof-large-file-performance.md` 中已完成的对象索引、支配树、retained size、GC Root 路径、对象字段读取、线程名，以及 §5.6 与 MAT 的逐对象对齐（线程栈上局部变量已挂在线程对象下）。
 
@@ -111,7 +111,7 @@ LeakSuspect { kind: object | class | thread,
 
 每条给出证据（模板、数量、示例线程名、线程池对象、创建者线索：`threadFactory` 类、`contextClassLoader`）和修复建议（复用共享线程池、用 try-with-resources 管理 `ExecutorService`（JDK 19+）、在 finally 中 `shutdown()`、`ThreadLocal.remove()`）。
 
-线程转储一侧（`parser.rs`）可以复用名字模板分组，增强现有的跨转储 `ThreadLeak`：按模板统计增长，识别"线程池编号离散"。这部分不依赖堆转储，放在 feat-100 中作为可选子项。
+线程转储一侧（`parser.rs`）复用名字模板分组，增强现有的跨转储 `ThreadLeak`：按模板统计增长，识别"线程池编号离散"。这部分不依赖堆转储，纳入 feat-100（评审结论 §8）。
 
 ### 4.6 模块与接口
 
@@ -129,7 +129,7 @@ LeakSuspect { kind: object | class | thread,
 
 | 决策 | 选择 | 可逆性 |
 | --- | --- | --- |
-| Leak Suspects 默认阈值 | p = 10%、r = 0.7，以 MAT 实测为准 | 常量，可调；网页提供阈值输入 |
+| Leak Suspects 默认阈值 | 对照 MAT 后另定（评审结论 §8）；对照前的起点为 p = 10%、r = 0.7 | 常量，可调；网页提供阈值输入 |
 | 线程状态 | 按 JVMTI 位映射 | 函数内实现 |
 | 孤立线程池的判定 | 一次排除式 BFS | 判定函数可替换为逐个精确判定 |
 | Findings 阈值 | 见 §4.5 表 | 常量，评审后可改 |
@@ -152,13 +152,13 @@ LeakSuspect { kind: object | class | thread,
 | feat-097 | 采集场景与夹具：栈帧大对象、ThreadLocal（含 stale）、线程池泄漏（部分孤立）、累积与同类大量实例；JDK 21 / 8；MAT Leak Suspects 与线程概览的期望数据 | feat-083 |
 | feat-098 | 线程概览与栈帧局部变量：保留帧号、线程字段与状态解析、`ThreadRow` / `FrameLocals`、网页与 CLI 视图，与 MAT 线程 retained 对照 | feat-094, feat-097 |
 | feat-099 | Leak Suspects：单个大对象、同类大量实例、累积点、线程类嫌疑、GC Root 路径；网页首个报告区块、CLI `suspects` 段；与 MAT 报告对照 | feat-098 |
-| feat-100 | 线程泄漏专项：名字模板分组、执行器归属、孤立线程池、ThreadLocal 占用与 stale entry、HT01–HT05；可选：线程转储侧的模板分组增强 | feat-098 |
+| feat-100 | 线程泄漏专项：名字模板分组、执行器归属、孤立线程池、ThreadLocal 占用与 stale entry、HT01–HT05；线程转储侧的模板分组增强 | feat-098 |
 
 建议顺序：097 → 098 → 099 → 100。
 
-## 8. 待评审的问题
+## 8. 评审结论（2026-12-10）
 
-1. Leak Suspects 默认阈值沿用 MAT（10%、0.7），还是在对照后另定？
-2. HT01–HT05 的阈值与严重级别是否合适？
-3. 线程转储侧的名字模板增强（§4.5 末）是否纳入 feat-100？
-4. 本地运行 MAT 生成期望数据（§6）：feat-097 / 099 需要多次运行，是否一并同意？
+1. **Leak Suspects 默认阈值**：不直接沿用 MAT 的值，先用本地 MAT 对照（§6），再根据对照结果另定 p 与 r，结论记入本文 §4.4（feat-099）。
+2. **HT01–HT05 的阈值与严重级别**：按 §4.5 的表执行。
+3. **线程转储侧的名字模板分组**：纳入 feat-100（不再是可选项）。
+4. **本地运行 Eclipse MAT** 生成期望数据：同意，feat-097 / feat-099 按需多次运行。

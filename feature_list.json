@@ -1325,7 +1325,7 @@
       "status": "planned",
       "acceptance": [
         "Suspects and accumulation points match MAT's Leak Suspects report on the new fixtures",
-        "Default p / r confirmed against MAT and recorded in the design doc",
+        "Default p / r determined from the MAT comparison (not copied from MAT) and recorded in the design doc §4.4",
         "Web (8 locales) + CLI; browser verification recorded"
       ],
       "evidence": ""
@@ -1333,7 +1333,7 @@
     {
       "id": "feat-100",
       "name": "Thread-leak findings (beyond MAT)",
-      "description": "Thread name templates (digits → #) with counts / states / idle share / retained / distinct pool numbers; executor ownership (ThreadPoolExecutor$Worker.this$0, ForkJoinWorkerThread.pool, Timer); orphaned executors via one root BFS that excludes pool worker threads; ThreadLocal retained per thread and per key class, stale entries; findings HT01–HT05 with evidence and fixes. Optional: name-template grouping for thread-dump series. Design: docs/design/heap-thread-leak-analysis.md.",
+      "description": "Thread name templates (digits → #) with counts / states / idle share / retained / distinct pool numbers; executor ownership (ThreadPoolExecutor$Worker.this$0, ForkJoinWorkerThread.pool, Timer); orphaned executors via one root BFS that excludes pool worker threads; ThreadLocal retained per thread and per key class, stale entries; findings HT01–HT05 with evidence and fixes. Thread-dump side: name-template grouping for single dumps and series (parser.rs ThreadLeak). Design: docs/design/heap-thread-leak-analysis.md.",
       "dependencies": [
         "feat-098"
       ],
@@ -1341,7 +1341,8 @@
       "acceptance": [
         "Orphaned vs still-referenced executors told apart exactly on the scenario fixture",
         "Stale ThreadLocal entries counted exactly on the scenario fixture",
-        "HT01–HT05 in web (8 locales) and CLI with tests for each rule"
+        "HT01–HT05 in web (8 locales) and CLI with tests for each rule",
+        "Thread dumps: name-template grouping and distinct pool numbers in the ThreadLeak pattern (single dump and series), with tests"
       ],
       "evidence": ""
     }
