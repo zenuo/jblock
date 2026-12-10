@@ -1282,6 +1282,68 @@
         "Web links to the releases page"
       ],
       "evidence": ".github/workflows/ci.yml: push trigger also on v* tags; new 'release' job (needs verify + cli, only for v* tags, contents: write) downloads the three CLI artifacts, renames them jblock-linux-x86_64 / jblock-macos-aarch64 / jblock-windows-x86_64.exe, writes SHA256SUMS, warns when the tag differs from Cargo.toml's version, and runs gh release create --generate-notes --verify-tag. Staging script dry-run locally with fake artifacts (names, checksums, mismatch warning OK). Web: CLI_RELEASES_URL (web/src/cliRelease.ts) linked from the help modal's new 'Heap dumps (HPROF)' section (3 strings × 8 locales; browser-checked in en / zh / ja) and from the too-large analysis banner (when the 64-bit engine is not an option). README documents the release flow. Not exercised: the actual publish needs a pushed v* tag."
+    },
+    {
+      "id": "feat-097",
+      "name": "Thread / leak scenarios: capture + fixtures + MAT expectations",
+      "description": "HeapWorkload switches for: a deep stack frame holding a large array, ThreadLocal values (including stale entries), executors created per call and never shut down (some still referenced from a static list), a growing static collection and many instances of one class. Separate jdk21-threads / jdk8-threads fixtures (< 2 MB each); expected data from local Eclipse MAT runs (Leak Suspects, thread overview) committed. Design: docs/design/heap-thread-leak-analysis.md.",
+      "dependencies": [
+        "feat-083"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Capture script mode produces the thread fixtures for JDK 21 and 8; existing fixtures unchanged",
+        "Fixture README documents the scenario counts tests may assert",
+        "MAT Leak Suspects and thread overview expectations committed in a form cargo tests can read"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-098",
+      "name": "Thread overview and stack-frame locals (MAT Thread Overview / Details)",
+      "description": "Keep the frame number of Java-frame / JNI-local roots; decode thread fields (JDK 8-18 on Thread, 19+ via Thread.holder) and JVMTI thread state; ThreadRow (name, state, daemon, priority, context class loader, shallow, retained, frames, locals, ThreadLocal retained) incl. terminated Thread objects; per-frame locals. Web table + expandable details, CLI threads section. Design: docs/design/heap-thread-leak-analysis.md.",
+      "dependencies": [
+        "feat-094",
+        "feat-097"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Thread retained sizes equal MAT's thread overview on the new fixtures",
+        "Locals are attributed to the right stack frame (scenario frame holding the large array)",
+        "Thread state decoded correctly on JDK 8 and 21",
+        "Web view (8 locales) and CLI output; browser verification recorded"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-099",
+      "name": "Leak Suspects (MAT FindLeaks style)",
+      "description": "Single big top-level dominators and class groups (class + loader) above p% of the analyzed heap, accumulation point by descending into the biggest child while it keeps ≥ r of its parent, thread suspects with the frames holding the locals, shortest path to GC roots of the accumulation point. First report block on the web page, CLI suspects section. Design: docs/design/heap-thread-leak-analysis.md.",
+      "dependencies": [
+        "feat-098"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Suspects and accumulation points match MAT's Leak Suspects report on the new fixtures",
+        "Default p / r confirmed against MAT and recorded in the design doc",
+        "Web (8 locales) + CLI; browser verification recorded"
+      ],
+      "evidence": ""
+    },
+    {
+      "id": "feat-100",
+      "name": "Thread-leak findings (beyond MAT)",
+      "description": "Thread name templates (digits → #) with counts / states / idle share / retained / distinct pool numbers; executor ownership (ThreadPoolExecutor$Worker.this$0, ForkJoinWorkerThread.pool, Timer); orphaned executors via one root BFS that excludes pool worker threads; ThreadLocal retained per thread and per key class, stale entries; findings HT01–HT05 with evidence and fixes. Optional: name-template grouping for thread-dump series. Design: docs/design/heap-thread-leak-analysis.md.",
+      "dependencies": [
+        "feat-098"
+      ],
+      "status": "planned",
+      "acceptance": [
+        "Orphaned vs still-referenced executors told apart exactly on the scenario fixture",
+        "Stale ThreadLocal entries counted exactly on the scenario fixture",
+        "HT01–HT05 in web (8 locales) and CLI with tests for each rule"
+      ],
+      "evidence": ""
     }
   ]
 }

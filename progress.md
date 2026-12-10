@@ -20,6 +20,7 @@
 
 ### What's Next
 
+0. Thread / leak analysis after Eclipse MAT: design `docs/design/heap-thread-leak-analysis.md` (draft, review questions in §8), tasks feat-097 … feat-100 registered as planned.
 1. Publish: push `main`, then tag `v0.1.0` to exercise the new release job (both outward-facing; not done).
 2. M4 only if real dumps need it: OPFS index cache, `.jbidx`, dominators in a separate worker, multi-worker scanning; OQL / object inspector / OOM correlation belong to a separate feature-layer design.
 
