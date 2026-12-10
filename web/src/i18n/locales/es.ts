@@ -114,6 +114,7 @@ export const es: Messages = {
   "findings.livelockTitle": "Livelock entre dumps ({count} hilos)",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "Fuga de hilos entre dumps ({count} nuevos/muestra)",
+  "findings.poolPerCallTitle": "Un pool de hilos nuevo por llamada: {template} ({pools} pools)",
   "findings.legendBtn": "Leyenda",
   "legend.close": "Cerrar",
   "legend.peerSample": "Mostrando {shown} de {total}",

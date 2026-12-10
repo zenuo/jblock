@@ -2,6 +2,48 @@
 
 ## Current State
 
+**Last Updated:** 2026-12-10 (thread / leak analysis)
+**Active Feature:** Heap thread & leak analysis after Eclipse MAT — feat-097 … feat-100 all done (design `docs/design/heap-thread-leak-analysis.md`)
+
+### What's Done
+
+- [x] feat-097 ThreadLeakWorkload fixtures (JDK 21 / 8) + committed MAT Leak Suspects / thread overview expectations
+- [x] feat-098 thread overview + stack-frame locals (MAT Thread Overview / Details): same thread set as MAT, retained equal 41/41 (JDK 8), 53/55 (JDK 21, 2 = JDK 15+ field packing)
+- [x] feat-099 Leak Suspects identical to MAT's report on both fixtures (3 suspects, bytes, shares, accumulation addresses, thread frame/local, top consumers); defaults p = 10%, r = 0.7 decided from the comparison (design §4.4)
+- [x] feat-100 thread leaks beyond MAT: name templates, executor ownership, orphaned executors (exactly the 20 dropped pools + 3 Timers), ThreadLocal values + stale entries (exactly 5), HT01–HT05 (web 8 locales + CLI); thread dumps: single-dump "new pool per call" + series growth per template
+
+### What's In Progress
+
+- [ ] (none)
+
+### What's Next
+
+1. Publish: push `main` (6 local commits after 9bcd329, the user's last push), tag `v0.1.0` for the release job — both outward-facing, ask first.
+2. Optional: thread-leak legend modal still describes the cross-dump case only (single-dump pool-per-call hits reuse it).
+3. M4 items from the HPROF plan only if real dumps need them.
+
+### Decisions Made
+
+- Orphan check = one BFS from GC roots that skips worker threads, `Reference.referent`, PhantomReferences (Cleaner actions) and MonitorUsed roots; the index keeps a Reference's referent as its last edge and flags it in the kind byte (no memory cost, MAT parity unchanged).
+- Dropped `java.util.Timer` objects are absent from dumps; a Timer is identified by its `TaskQueue`.
+- HT02 needs a pool and a thread number in the template (or ≥ 20 real executors) — fixed a false positive on `worker-#` found on the 2.6 GB corpus. HT05 counts only locals the thread dominates.
+- Leak suspects: class groups only over the remaining top-level dominators; group accumulation via MAT's common path (> 80% of members).
+
+### Unresolved Risks
+
+- Thread-leak rules are verified on the scenario fixtures and synthetic inputs, not yet on real production dumps (no MAT equivalent to compare against).
+- Local wasm64 artifacts (`web/src/wasm-heap64/`, gitignored) go stale after Rust changes; rebuild with `scripts/build-heap-wasm64.sh` before browser checks with `?heapEngine=wasm64` (CI builds it fresh).
+- Browser timings: on this machine today the 2.6 GB corpus takes 16.85 s to the analysis in Chrome 157 wasm64 vs 16.7 s for the feat-099 build (same script); earlier 12.5 s figure was measured under different conditions.
+
+### Evidence
+
+- `./init.sh` exit 0 (see feat-097…100 evidence in feature_list.json; e2e per-feature results in harness/e2e-results.json).
+- Browser (/tmp/jblock-browser, Chrome): check-098, check-099, check-100, check-100-td, plus regressions check-094 / check-095 — all ✓, no page errors.
+
+---
+
+## Previous Session (2026-12-10, HPROF large-file work)
+
 **Last Updated:** 2026-12-10 (MAT comparison + alignment)
 **Active Feature:** HPROF heap dump analysis — feat-083 … feat-096 all done (plan `docs/design/hprof-large-file-performance.md`)
 

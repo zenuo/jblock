@@ -121,6 +121,16 @@ LeakSuspect { kind: object | class | thread,
 
 线程转储一侧（`parser.rs`）复用名字模板分组，增强现有的跨转储 `ThreadLeak`：按模板统计增长，识别"线程池编号离散"。这部分不依赖堆转储，纳入 feat-100（评审结论 §8）。
 
+**实现结论（feat-100，2026-12-10）**——夹具上实测后确定的细节：
+
+- **孤立判定的 BFS 不走这些边**（否则夹具上判定全错）：`Reference.referent`（JDK 8 的 `ThreadPoolExecutor` 有 `finalize()`，每个线程池都挂在 `Finalizer.unfinalized` 链上）；`PhantomReference` 及其子类（JDK 9+ 的 Cleaner：`PhantomCleanableRef.action → Timer$ThreadReaper.queue`，正是为被丢弃的 Timer 准备的回收动作）；`MonitorUsed` 根（JDK 8 的 Timer 线程在自己的队列上 `wait()`）。为了不在 BFS 中逐个回读 Reference 对象，建索引时把 Reference 的 `referent` 放在该对象出边的**最后一条**，并在 kind 字节的高位做标记（无额外内存；`HeapIndex::referent` / `strong_outbound`）。支配树、retained 与 MAT 对照结果不变。
+- **Timer 的身份**：被丢弃的 `java.util.Timer` 对象在转储中已不存在（两个 JDK 都是），只剩 `TimerThread` 与 `TaskQueue`，因此以 `TimerThread.queue`（`TaskQueue`）代表 Timer。
+- **结果**：JDK 21 / 8 夹具上，孤立的恰好是未放入 `POOLS` 的 20 个线程池 + 3 个 Timer，保留的 10 个线程池不孤立；stale ThreadLocal 恰为 jblock-tl-owner 的 5 个（5 × 65,552 B），`POOL_LOCAL` 在 30 个线程中各 98,320 B。
+- **HT02** 增加条件：模板至少含两个数字段（`pool-#-thread-#`），或这些线程实际属于 ≥ 20 个执行器；否则 `worker-0…worker-31` 这类普通编号线程会误报（2.6 GB 语料上实测发现）。线程转储侧用同一规则（单个转储即可判定）。
+- **HT03**：≥ 100 个线程且 ≥ 90% 空闲为 info，空闲线程 ≥ 500 为 warning。
+- **HT05** 只计线程**支配**的栈上局部变量（线程独自保活的部分）；否则 main 线程栈上持有的其他 Thread 对象（它们自己就是 GC Root）会被算进去。
+- 性能：孤立判定 BFS 只在存在执行器时执行；2.6 GB 语料上 CLI 总耗时不变（10.3 s），浏览器（Chrome，wasm64）从加载到分析完成 16.85 s，对照 feat-099 构建 16.7 s。
+
 ### 4.6 模块与接口
 
 - `crates/jblock-heap/src/threads.rs`：线程字段与状态解析、线程概览、栈帧与局部变量、名字模板、执行器归属、孤立线程池、ThreadLocal。

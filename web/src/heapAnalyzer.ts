@@ -20,6 +20,7 @@ import type {
   RetainedQuery,
   SuspectsReport,
   ThreadDetails,
+  ThreadLeakReport,
   ThreadRow,
 } from "./heapTypes";
 
@@ -167,6 +168,11 @@ export async function heapThreadDetails(index: number): Promise<ThreadDetails> {
 /** Leak Suspects after the analysis (feat-099); `thresholdPercent` is MAT's `p`. */
 export async function heapSuspects(thresholdPercent: number): Promise<SuspectsReport> {
   return (await call({ type: "suspects", thresholdPercent })) as SuspectsReport;
+}
+
+/** Thread-leak analysis (feat-100): templates, executors, ThreadLocals, HT findings. */
+export async function heapThreadLeaks(): Promise<ThreadLeakReport> {
+  return (await call({ type: "threadLeaks" })) as ThreadLeakReport;
 }
 
 /** Stop any running analysis and free the worker's memory. */

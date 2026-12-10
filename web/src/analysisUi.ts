@@ -406,12 +406,16 @@ export function buildFindings(
         },
       });
     } else if (p.kind === "thread-leak") {
+      // One dump: a new pool per call (templates without growth); a series: growth.
+      const perCall = p.templates?.[0] && p.templates[0].added == null ? p.templates[0] : null;
       findings.push({
         severity: (p.severity as FindingSeverity) || "warning",
         kind: "thread-leak",
-        title: t("findings.threadLeakTitle", {
-          count: p.thread_names.length,
-        }),
+        title: perCall
+          ? t("findings.poolPerCallTitle", { template: perCall.template, pools: perCall.pools })
+          : t("findings.threadLeakTitle", {
+              count: p.thread_names.length,
+            }),
         detail: t("findings.threadLeakDetail", { detail: p.detail }),
         actors: {
           nodes: actorsForNames(analysis, p.thread_names, 6),

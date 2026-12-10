@@ -59,11 +59,23 @@ export type PatternKind =
   | "thread-leak"
   | "livelock";
 
+/** Threads whose names differ only in their numbers (feat-100). */
+export interface TemplateCount {
+  template: string;
+  threads: number;
+  /** Distinct values of the first number (pools). */
+  pools: number;
+  /** Series: threads added since the first dump; `null` for a single dump. */
+  added: number | null;
+}
+
 export interface PatternHit {
   kind: PatternKind;
   severity: string;
   thread_names: string[];
   detail: string;
+  /** Thread-leak hits only. */
+  templates?: TemplateCount[];
 }
 
 export interface Analysis {

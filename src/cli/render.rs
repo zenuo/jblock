@@ -67,6 +67,8 @@ pub enum Section {
     Retained,
     /// Heap dumps: Leak Suspects (feat-099).
     Suspects,
+    /// Heap dumps: thread-leak findings, executors, ThreadLocals (feat-100).
+    ThreadLeaks,
 }
 
 impl Section {
@@ -97,6 +99,7 @@ impl Section {
             "dominators" => Some(Self::Dominators),
             "retained" => Some(Self::Retained),
             "suspects" => Some(Self::Suspects),
+            "thread-leaks" | "threadleaks" => Some(Self::ThreadLeaks),
             "all" => None, // handled by caller as expand-all
             _ => None,
         }
@@ -117,6 +120,7 @@ impl Section {
             Self::Dominators,
             Self::Retained,
             Self::Suspects,
+            Self::ThreadLeaks,
         ]
     }
 }
@@ -194,7 +198,8 @@ pub fn render_text(analysis: &Analysis, source: &str, opts: &CliOptions) -> Stri
             | Section::Arrays
             | Section::Dominators
             | Section::Retained
-            | Section::Suspects => {}
+            | Section::Suspects
+            | Section::ThreadLeaks => {}
         }
     }
     out

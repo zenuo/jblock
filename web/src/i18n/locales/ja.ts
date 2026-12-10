@@ -114,6 +114,7 @@ export const ja: Messages = {
   "findings.livelockTitle": "ダンプ間のライブロック（{count} スレッド）",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "ダンプ間のスレッドリーク（新規/サンプル {count}）",
+  "findings.poolPerCallTitle": "呼び出しごとに新しいスレッドプール：{template}（{pools} 個のプール）",
   "findings.legendBtn": "凡例",
   "legend.close": "閉じる",
   "legend.peerSample": "{shown} / {total} 件を表示",

@@ -2168,6 +2168,40 @@ FEATURE_CHECKS["feat-099"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-100"] = {
+  cargo: [
+    "name_templates_replace_numbers",
+    "orphaned_executors_match_the_scenario",
+    "thread_locals_and_stale_entries_counted_exactly",
+    "findings_on_the_scenario",
+    "rule_thresholds",
+    "references_mark_their_referent",
+    "cli_heap_thread_leaks",
+    "detects_pool_per_call_in_one_dump",
+    "thread_leak_series_names_growing_templates",
+  ],
+  static: [
+    nodeScriptCheck("scripts/test-heap-findings.mjs", "heap thread-leak findings render tests (5 rules x 8 locales)"),
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/threadleaks.rs", ["pub fn thread_leaks(", "fn reachable_without(", "RootKind::MonitorUsed", "strong_outbound"]) &&
+        containsAll("crates/jblock-heap/src/index.rs", ["REFERENT_LAST", "pub fn referent("]) &&
+        contains("crates/jblock-heap/src/wasm.rs", "js_name = threadLeaks") &&
+        containsAll("src/cli/heap.rs", ["fn render_thread_leaks(", "Section::ThreadLeaks"]),
+      detail: "heap crate thread leaks (templates, executors, orphan BFS without referents / phantom refs / monitor roots, ThreadLocals, HT01–HT05), wasm, CLI section",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-thread-leaks"', 'data-testid="heap-leak-executors"', 'data-testid="heap-leak-threadlocals"']) &&
+        contains("web/src/reportNav.ts", '"heap-thread-leaks"') &&
+        containsAll("src/parser.rs", ["fn detect_pool_per_call(", "pub struct TemplateCount"]) &&
+        contains("web/src/analysisUi.ts", "findings.poolPerCallTitle") &&
+        contains("docs/design/heap-thread-leak-analysis.md", "实现结论（feat-100"),
+      detail: "web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

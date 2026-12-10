@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-10T09:34:29.751Z",
+  "generated_at": "2026-12-10T09:56:18.488Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 100,
     "pass": 100,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 251,
+    "cargo_passed": 261,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3338,13 +3338,68 @@
     {
       "id": "feat-100",
       "name": "Thread-leak findings (beyond MAT)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:name_templates_replace_numbers",
           "ok": true,
-          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
+          "detail": "passed as parser::tests::name_templates_replace_numbers"
+        },
+        {
+          "name": "cargo:orphaned_executors_match_the_scenario",
+          "ok": true,
+          "detail": "passed as threadleaks::tests::orphaned_executors_match_the_scenario"
+        },
+        {
+          "name": "cargo:thread_locals_and_stale_entries_counted_exactly",
+          "ok": true,
+          "detail": "passed as threadleaks::tests::thread_locals_and_stale_entries_counted_exactly"
+        },
+        {
+          "name": "cargo:findings_on_the_scenario",
+          "ok": true,
+          "detail": "passed as threadleaks::tests::findings_on_the_scenario"
+        },
+        {
+          "name": "cargo:rule_thresholds",
+          "ok": true,
+          "detail": "passed as threadleaks::tests::rule_thresholds"
+        },
+        {
+          "name": "cargo:references_mark_their_referent",
+          "ok": true,
+          "detail": "passed as threadleaks::tests::references_mark_their_referent"
+        },
+        {
+          "name": "cargo:cli_heap_thread_leaks",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_thread_leaks"
+        },
+        {
+          "name": "cargo:detects_pool_per_call_in_one_dump",
+          "ok": true,
+          "detail": "passed as parser::tests::detects_pool_per_call_in_one_dump"
+        },
+        {
+          "name": "cargo:thread_leak_series_names_growing_templates",
+          "ok": true,
+          "detail": "passed as parser::tests::thread_leak_series_names_growing_templates"
+        },
+        {
+          "name": "static:heap thread-leak findings render tests (5 rules x 8 locales)",
+          "ok": true,
+          "detail": "heap thread-leak findings render tests (5 rules x 8 locales)"
+        },
+        {
+          "name": "static:heap crate thread leaks (templates, executors, orphan BFS without referents / phantom refs / monitor roots, ThreadLocals, HT01–HT05), wasm, CLI section",
+          "ok": true,
+          "detail": "heap crate thread leaks (templates, executors, orphan BFS without referents / phantom refs / monitor roots, ThreadLocals, HT01–HT05), wasm, CLI section"
+        },
+        {
+          "name": "static:web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions",
+          "ok": true,
+          "detail": "web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions"
         }
       ]
     }

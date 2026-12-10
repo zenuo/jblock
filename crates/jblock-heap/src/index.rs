@@ -42,9 +42,13 @@ pub enum ObjKind {
     Class = 3,
 }
 
+/// Flag in the kind byte: the object is a `java.lang.ref.Reference` whose
+/// (non-null) `referent` is its last outbound edge.
+const REFERENT_LAST: u8 = 0x80;
+
 impl ObjKind {
     fn from_u8(b: u8) -> Self {
-        match b {
+        match b & !REFERENT_LAST {
             0 => Self::Instance,
             1 => Self::ObjectArray,
             2 => Self::PrimitiveArray,
@@ -205,6 +209,22 @@ impl HeapIndex {
 
     pub fn edge_count(&self) -> u64 {
         self.out_edges.len() as u64
+    }
+
+    /// The `referent` of a `java.lang.ref.Reference` (weak, soft, phantom,
+    /// final), when it is set and in the dump.
+    pub fn referent(&self, i: ObjIdx) -> Option<ObjIdx> {
+        (self.kinds[i as usize] & REFERENT_LAST != 0).then(|| *self.outbound(i).last().expect("flagged objects have the edge"))
+    }
+
+    /// Outbound references without a Reference's `referent`.
+    pub fn strong_outbound(&self, i: ObjIdx) -> &[u32] {
+        let out = self.outbound(i);
+        if self.kinds[i as usize] & REFERENT_LAST != 0 {
+            &out[..out.len() - 1]
+        } else {
+            out
+        }
     }
 
     /// Resolved GC roots (one entry per root record; an object can appear more than once).
@@ -407,14 +427,18 @@ struct ClassFacts {
     /// Byte offsets of object fields inside an instance's field data
     /// (dump encoding: this class first, then its supers).
     ref_offsets: FastMap<Vec<u32>>,
+    /// For `java.lang.ref.Reference` and subclasses: which of `ref_offsets` is `referent`.
+    referent_slot: FastMap<usize>,
     /// Shallow size of one instance in the VM (see `SizeModel`).
     instance_size: FastMap<u64>,
 }
 
 impl ClassFacts {
-    fn new(layouts: &FastMap<ClassLayout>, id_size: u32, m: &SizeModel) -> Self {
+    fn new(layouts: &FastMap<ClassLayout>, id_size: u32, m: &SizeModel, symbols: &Symbols) -> Self {
         let mut ref_offsets = FastMap::default();
+        let mut referent_slot = FastMap::default();
         let mut instance_size = FastMap::default();
+        let reference = symbols.class_id_by_raw_name("java/lang/ref/Reference");
         for &class_id in layouts.keys() {
             let (mut offs, mut at, mut blocks) = (Vec::new(), 0u32, Vec::new());
             let mut c = class_id;
@@ -423,6 +447,9 @@ impl ClassFacts {
                 let mut vm = 0u64;
                 for f in &l.fields {
                     if f.ty == BasicType::Object {
+                        if Some(c) == reference && symbols.text(f.name_id) == Some("referent") {
+                            referent_slot.insert(class_id, offs.len());
+                        }
                         offs.push(at);
                         vm += m.reference as u64;
                     } else {
@@ -439,7 +466,7 @@ impl ClassFacts {
             ref_offsets.insert(class_id, offs);
             instance_size.insert(class_id, m.instance_from_blocks(&blocks));
         }
-        ClassFacts { ref_offsets, instance_size }
+        ClassFacts { ref_offsets, referent_slot, instance_size }
     }
 }
 
@@ -472,6 +499,8 @@ struct Link<'a> {
     out_start: &'a [u32],
     edges: &'a mut [u32],
     ref_offsets: &'a FastMap<Vec<u32>>,
+    referent_slot: &'a FastMap<usize>,
+    kinds: &'a mut [u8],
     id_size: u32,
     /// Open object array: (next slot, end).
     array: Option<(usize, usize)>,
@@ -528,10 +557,22 @@ impl Visitor for Link<'_> {
         let id_size = self.id_size;
         let offsets = self.ref_offsets;
         if let Some(offs) = offsets.get(&i.class_id) {
-            for &o in offs {
-                let o = o as usize;
-                if o + id_size as usize <= i.fields.len() {
-                    self.put(&mut at, end, read_id(&i.fields[o..], id_size));
+            // A Reference's referent goes last so it can be told apart (see `referent`).
+            let referent = self.referent_slot.get(&i.class_id).copied();
+            let read = |k: usize| {
+                let o = offs[k] as usize;
+                (o + id_size as usize <= i.fields.len()).then(|| read_id(&i.fields[o..], id_size))
+            };
+            for k in (0..offs.len()).filter(|&k| Some(k) != referent) {
+                if let Some(target) = read(k) {
+                    self.put(&mut at, end, target);
+                }
+            }
+            if let Some(target) = referent.and_then(read) {
+                let before = at;
+                self.put(&mut at, end, target);
+                if at > before {
+                    self.kinds[src as usize] |= REFERENT_LAST;
                 }
             }
         }
@@ -611,7 +652,7 @@ where
     let (min_id, max_id) = (col.ids.iter().copied().min().unwrap_or(0), col.ids.iter().copied().max().unwrap_or(0));
     let sorted_ids = permute(std::mem::take(&mut col.ids), &perm, "object ids")?;
     let ids = IdMap::from_sorted(sorted_ids);
-    let kinds = permute(std::mem::take(&mut col.kinds), &perm, "object kinds")?;
+    let mut kinds = permute(std::mem::take(&mut col.kinds), &perm, "object kinds")?;
     let class_no = permute(std::mem::take(&mut col.class_no), &perm, "object classes")?;
     let offset_lo = permute(std::mem::take(&mut col.offset_lo), &perm, "file offsets")?;
     let offset_hi = permute(std::mem::take(&mut col.offset_hi), &perm, "file offsets")?;
@@ -619,7 +660,7 @@ where
     drop(perm);
 
     let size_model = SizeModel::infer(id_size, min_id, max_id, opts.compressed_oops).with_field_layout(&col.symbols);
-    let facts = ClassFacts::new(&col.layouts, id_size, &size_model);
+    let facts = ClassFacts::new(&col.layouts, id_size, &size_model, &col.symbols);
     let class_class = col.symbols.class_id_by_raw_name("java/lang/Class").and_then(|c| ids.index_of(c)).unwrap_or(NONE);
     let class_obj: Vec<u32> = col.class_ids.iter().map(|&c| ids.index_of(c).unwrap_or(NONE)).collect();
 
@@ -712,6 +753,8 @@ where
             out_start: &out_start,
             edges: &mut edges,
             ref_offsets: &facts.ref_offsets,
+            referent_slot: &facts.referent_slot,
+            kinds: &mut kinds,
             id_size,
             array: None,
             thread_locals: &thread_locals,

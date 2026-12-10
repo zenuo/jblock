@@ -16,6 +16,7 @@ use jblock_heap::report::{
 };
 use jblock_heap::source::{BlockCache, FileSource, ReadAt};
 use jblock_heap::suspects::{leak_suspects, SuspectKind, SuspectsReport, DEFAULT_THRESHOLD_PERCENT};
+use jblock_heap::threadleaks::{thread_leaks, ExecutorKind, ThreadLeakReport};
 use jblock_heap::threads::{thread_details, thread_overview, ThreadDetails, ThreadRow};
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
@@ -84,6 +85,8 @@ pub struct HeapAnalysis {
     pub threads: Vec<ThreadRow>,
     /// Leak Suspects (feat-099).
     pub suspects: SuspectsReport,
+    /// Thread-leak analysis (feat-100).
+    pub thread_leaks: ThreadLeakReport,
     /// Frames with their locals for the shown threads (`-v` only).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thread_details: Vec<ThreadDetails>,
@@ -157,13 +160,33 @@ pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts:
         Vec::new()
     };
     let suspects = leak_suspects(&ix, &dt, reborrow(&mut src), opts.suspect_threshold.unwrap_or(DEFAULT_THRESHOLD_PERCENT));
-    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names, threads, suspects, thread_details })
+    let leaks = thread_leaks(&ix, &dt, reborrow(&mut src), &threads);
+    Ok(HeapAnalysis {
+        summary: analysis_summary(&ix, &dt),
+        dominators,
+        retained,
+        path: path_result,
+        thread_names,
+        threads,
+        suspects,
+        thread_leaks: leaks,
+        thread_details,
+    })
 }
 
 /// Heap sections shown when the user did not pass `--section`.
 fn heap_sections(opts: &CliOptions) -> Vec<Section> {
     if opts.sections == Section::defaults() {
-        vec![Section::Summary, Section::Suspects, Section::Histogram, Section::Retained, Section::Dominators, Section::Arrays, Section::Threads]
+        vec![
+            Section::Summary,
+            Section::Suspects,
+            Section::Histogram,
+            Section::Retained,
+            Section::Dominators,
+            Section::Arrays,
+            Section::Threads,
+            Section::ThreadLeaks,
+        ]
     } else {
         opts.sections.clone()
     }
@@ -173,7 +196,7 @@ fn heap_sections(opts: &CliOptions) -> Vec<Section> {
 /// when something shows its results.
 fn wants_analysis(opts: &CliOptions) -> bool {
     let s = heap_sections(opts);
-    [Section::Suspects, Section::Dominators, Section::Retained, Section::Threads].iter().any(|x| s.contains(x)) || opts.heap_path.is_some()
+    [Section::Suspects, Section::Dominators, Section::Retained, Section::Threads, Section::ThreadLeaks].iter().any(|x| s.contains(x)) || opts.heap_path.is_some()
 }
 
 pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E) -> CliExit {
@@ -477,6 +500,115 @@ fn render_suspects(o: &mut String, r: &SuspectsReport, style: &Style) {
     }
 }
 
+/// Title and fix of a thread-leak rule (HT01–HT05, design doc §4.5).
+fn thread_rule_text(rule: &str) -> (&'static str, &'static str) {
+    match rule {
+        "HT01" => (
+            "executors no longer referenced by the application (orphaned)",
+            "keep one shared executor, or close it when done (try-with-resources on JDK 19+, shutdown() in finally)",
+        ),
+        "HT02" => ("a new thread pool per call", "create the pool once and reuse it; do not call Executors.new… per request"),
+        "HT03" => ("many idle threads of one name template", "lower the pool size / keep-alive, or allowCoreThreadTimeOut(true)"),
+        "HT04" => ("stale ThreadLocal entries (key collected, value still held)", "call ThreadLocal.remove() when done, especially on pooled threads"),
+        "HT05" => ("a thread's stack locals keep much of the heap alive", "check the frames below; process data in chunks or drop references early"),
+        _ => ("", ""),
+    }
+}
+
+/// `bytes=123;share_pct=2.5` → `bytes 123 B · share 2.5%`.
+fn humanize_heap_detail(detail: &str) -> String {
+    detail
+        .split(';')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| match (k, k.strip_suffix("_pct")) {
+            ("bytes", _) => format!("retained {}", v.parse().map_or_else(|_| v.to_string(), fmt_bytes)),
+            (_, Some(base)) => format!("{} {v}%", base.replace('_', " ")),
+            _ => format!("{} {v}", k.replace('_', " ")),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Thread-leak findings, name templates, executors and ThreadLocals (feat-100).
+fn render_thread_leaks(o: &mut String, r: &ThreadLeakReport, opts: &CliOptions, style: &Style) {
+    let limit = opts.limit.unwrap_or(10);
+    *o += &format!("\n{}  {} finding(s)\n", style.bold("THREAD LEAKS"), r.findings.len());
+    if !r.fields_read {
+        *o += "  (the dump could not be re-read: executors and ThreadLocals are unknown)\n";
+    }
+    if r.findings.is_empty() {
+        *o += "  ✓ no thread-leak problems found\n";
+    }
+    for f in &r.findings {
+        let (title, fix) = thread_rule_text(&f.rule);
+        *o += &format!("  {} {} {:<8} {title}\n      {}\n", style.sev_mark(&f.severity), f.rule, f.severity, humanize_heap_detail(&f.detail));
+        if !f.threads.is_empty() {
+            *o += &format!("      threads: {}\n", f.threads.join(", "));
+        }
+        *o += &format!("      fix: {fix}\n");
+    }
+    if !r.templates.is_empty() {
+        *o += &format!("\n  {}\n", style.bold("Thread name templates"));
+        *o += &format!("  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  {:>10}  Template\n", "Threads", "Idle", "Pools", "Executors", "Orphaned", "Retained");
+        for t in r.templates.iter().take(limit) {
+            *o += &format!(
+                "  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  {:>10}  {}\n",
+                t.threads,
+                t.idle,
+                t.first_numbers,
+                t.executors,
+                t.orphaned_executors,
+                fmt_bytes(t.retained_bytes),
+                t.template
+            );
+        }
+    }
+    if !r.executors.is_empty() {
+        let orphaned = r.executors.iter().filter(|e| e.orphaned).count();
+        *o += &format!("\n  {}  {} ({orphaned} orphaned)\n", style.bold("Executors"), r.executors.len());
+        for e in r.executors.iter().take(limit) {
+            let kind = match e.kind {
+                ExecutorKind::ThreadPool => "thread pool",
+                ExecutorKind::ForkJoin => "fork-join",
+                ExecutorKind::Timer => "timer",
+            };
+            *o += &format!(
+                "  {:<9} {:<11} {}  0x{:x}  {} worker(s) {}  retained {}{}\n",
+                if e.orphaned { "ORPHANED" } else { "" },
+                kind,
+                e.executor.class_name,
+                e.executor.object_id,
+                e.workers,
+                e.worker_names.join(", "),
+                fmt_bytes(e.workers_retained_bytes),
+                e.thread_factory.as_deref().map_or(String::new(), |f| format!("  factory {f}"))
+            );
+        }
+    }
+    let tl = &r.thread_locals;
+    if tl.entries > 0 {
+        *o += &format!(
+            "\n  {}  {} values ({}) in {} threads · {} stale ({})\n",
+            style.bold("ThreadLocals"),
+            group(tl.entries as u64),
+            fmt_bytes(tl.retained_bytes),
+            tl.threads.len(),
+            group(tl.stale_entries as u64),
+            fmt_bytes(tl.stale_bytes)
+        );
+        for k in tl.keys.iter().take(limit) {
+            let key = k.key.as_ref().map_or("(stale: key collected)".to_string(), |r| format!("{}  0x{:x}", r.class_name, r.object_id));
+            *o += &format!(
+                "  {:>10}  {:>5} value(s) in {:>4} thread(s)  {key}{}\n",
+                fmt_bytes(k.retained_bytes),
+                k.entries,
+                k.threads,
+                k.value_class.as_deref().map_or(String::new(), |c| format!("  → {c}"))
+            );
+        }
+    }
+}
+
 fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style: &Style) {
     let s = &a.summary;
     if sections.contains(&Section::Retained) && !a.retained.is_empty() {
@@ -615,6 +747,10 @@ pub fn render_heap_text(
         for a in rows {
             o += &format!("  {:>12}  {:>10}  {:<w$}  0x{:x}\n", group(a.length as u64), fmt_bytes(a.shallow_bytes), a.class_name, a.object_id);
         }
+    }
+
+    if let (true, Some(a)) = (sections.contains(&Section::ThreadLeaks), analysis) {
+        render_thread_leaks(&mut o, &a.thread_leaks, opts, style);
     }
 
     if let (true, Some(a)) = (sections.contains(&Section::Threads), analysis) {

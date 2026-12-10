@@ -114,6 +114,7 @@ export const nl: Messages = {
   "findings.livelockTitle": "Livelock over dumps ({count} threads)",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "Thread leak over dumps ({count} nieuw/sample)",
+  "findings.poolPerCallTitle": "Een nieuwe threadpool per aanroep: {template} ({pools} pools)",
   "findings.legendBtn": "Legenda",
   "legend.close": "Sluiten",
   "legend.peerSample": "{shown} van {total} getoond",

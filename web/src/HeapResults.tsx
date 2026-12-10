@@ -2,7 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
 import { CLI_RELEASES_URL } from "./cliRelease";
 import { formatWall } from "./gcFormat";
-import { heapDominators, heapHistogram, heapPath, heapRetained, heapSuspects, heapThreadDetails, heapThreads } from "./heapAnalyzer";
+import { heapDominators, heapHistogram, heapPath, heapRetained, heapSuspects, heapThreadDetails, heapThreadLeaks, heapThreads } from "./heapAnalyzer";
+import type { Translate } from "./gcFindings";
+import { threadLeakText } from "./heapFindings";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
 import type {
   HeapAnalysis,
@@ -19,6 +21,7 @@ import type {
   RetainedSort,
   SuspectsReport,
   ThreadDetails,
+  ThreadLeakReport,
   ThreadRow,
 } from "./heapTypes";
 import { useI18n, type MessageKey } from "./i18n";
@@ -821,6 +824,235 @@ function SuspectsPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
   );
 }
 
+const SEV_MARK: Record<string, string> = { critical: "⛔", warning: "⚠️", info: "ℹ️" };
+
+/** `java.util.concurrent.ThreadPoolExecutor` → `ThreadPoolExecutor`. */
+function simpleName(className: string): string {
+  return className.slice(className.lastIndexOf(".") + 1);
+}
+const LIST_LIMIT = 20;
+
+/** Thread leaks (feat-100): HT findings, name templates, executors, ThreadLocals. */
+function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const [report, setReport] = useState<ThreadLeakReport | null>(null);
+  const [orphanedOnly, setOrphanedOnly] = useState(false);
+  const [allExecutors, setAllExecutors] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setReport(null);
+    void heapThreadLeaks().then((r) => {
+      if (!cancelled) setReport(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysis]);
+  const executors = useMemo(() => (report ? report.executors.filter((e) => !orphanedOnly || e.orphaned) : []), [report, orphanedOnly]);
+  const pathBtn = (row: ObjectRow) => (
+    <button type="button" className="btn heap-path-btn" onClick={() => onPath(row)}>
+      {t("heap.path.button")}
+    </button>
+  );
+  if (!report) {
+    return (
+      <section className="panel" id={sectionDomId("heap-thread-leaks")} data-testid="heap-thread-leaks">
+        <h2>{t("heap.leaks.title")}</h2>
+        <p className="empty">…</p>
+      </section>
+    );
+  }
+  const tl = report.thread_locals;
+  const orphaned = report.executors.filter((e) => e.orphaned).length;
+  return (
+    <section className="panel findings" id={sectionDomId("heap-thread-leaks")} data-testid="heap-thread-leaks">
+      <h2>{t("heap.leaks.title")}</h2>
+      <p className="heap-note heap-note-top">{t("heap.leaks.note")}</p>
+      {!report.fields_read && <p className="heap-warning">{t("heap.leaks.noFields")}</p>}
+      {report.findings.length === 0 ? (
+        <div className="finding finding-ok" data-testid="heap-leaks-ok">
+          <div className="finding-row">
+            <strong>
+              <span className="finding-ok-mark" aria-hidden="true">
+                ✅
+              </span>
+              {t("heap.leaks.ok")}
+            </strong>
+          </div>
+        </div>
+      ) : (
+        <ul className="findings-list">
+          {report.findings.map((f, i) => {
+            const text = threadLeakText(f, t as Translate);
+            return (
+              <li key={`${f.rule}-${i}`} className={`finding finding-${f.severity}`} data-testid={`heap-finding-${f.rule}`} data-severity={f.severity}>
+                <div className="finding-row">
+                  <strong>
+                    <span className="gc-sev" aria-hidden="true">
+                      {SEV_MARK[f.severity]}
+                    </span>
+                    <span className={`gc-sev-label gc-sev-${f.severity}`}>{t(`gc.sev.${f.severity}` as MessageKey)}</span>
+                    {text.title}
+                  </strong>
+                  <span className="gc-finding-actions">
+                    <span className="mono gc-rule-id">{f.rule}</span>
+                  </span>
+                </div>
+                <p className="gc-finding-body">{text.body}</p>
+                {f.threads.length > 0 && (
+                  <p className="heap-leak-threads">
+                    <span className="heap-kind">{t("heap.leaks.threadsLabel")}</span>
+                    <span className="mono">{f.threads.join(", ")}</span>
+                  </p>
+                )}
+                <p className="gc-finding-fix">
+                  <span className="gc-finding-fix-label">{t("gc.findings.fixLabel")}</span>
+                  {text.fix}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {report.templates.length > 0 && (
+        <>
+          <h3>{t("heap.leaks.templates")}</h3>
+          <div className="table-scroll">
+            <table className="heap-table" data-testid="heap-leak-templates">
+              <thead>
+                <tr>
+                  <th>{t("heap.leaks.colTemplate")}</th>
+                  <th className="num">{t("heap.leaks.colThreads")}</th>
+                  <th className="num">{t("heap.leaks.colIdle")}</th>
+                  <th className="num">{t("heap.leaks.colPools")}</th>
+                  <th className="num">{t("heap.leaks.colExecutors")}</th>
+                  <th className="num">{t("heap.leaks.colOrphaned")}</th>
+                  <th className="num">{t("heap.col.retained")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.templates.slice(0, LIST_LIMIT).map((g) => (
+                  <tr key={g.template} title={g.samples.join(", ")}>
+                    <td className="mono heap-class">{g.template}</td>
+                    <td className="num">{formatCount(g.threads)}</td>
+                    <td className="num">{formatCount(g.idle)}</td>
+                    <td className="num">{formatCount(g.first_numbers)}</td>
+                    <td className="num">{formatCount(g.executors)}</td>
+                    <td className="num">{g.orphaned_executors > 0 ? <strong>{formatCount(g.orphaned_executors)}</strong> : 0}</td>
+                    <td className="num">{formatBytes(g.retained_bytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {report.executors.length > 0 && (
+        <>
+          <div className="heap-suspects-head">
+            <h3>{t("heap.leaks.executors", { count: formatCount(report.executors.length), orphaned: formatCount(orphaned) })}</h3>
+            <label className="gc-toggle">
+              <input type="checkbox" checked={orphanedOnly} data-testid="heap-leak-orphaned-only" onChange={(e) => setOrphanedOnly(e.target.checked)} />
+              {t("heap.leaks.orphanedOnly")}
+            </label>
+          </div>
+          <div className="table-scroll">
+            <table className="heap-table" data-testid="heap-leak-executors">
+              <thead>
+                <tr>
+                  <th>{t("heap.leaks.colKind")}</th>
+                  <th>{t("heap.leaks.colExecutor")}</th>
+                  <th>{t("heap.leaks.colWorkers")}</th>
+                  <th>{t("heap.leaks.colFactory")}</th>
+                  <th className="num">{t("heap.col.retained")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {(allExecutors ? executors : executors.slice(0, LIST_LIMIT)).map((e) => (
+                  <tr key={e.executor.index} data-testid={`heap-leak-executor-${e.executor.index}`} data-orphaned={e.orphaned}>
+                    <td>
+                      {t(`heap.leaks.kind.${e.kind}` as MessageKey)}
+                      {e.orphaned && <span className="heap-suspect-kind"> {t("heap.leaks.orphaned")}</span>}
+                    </td>
+                    <td className="mono heap-class" title={e.executor.class_name}>
+                      {simpleName(e.executor.class_name)} <span className="heap-object-id">{formatObjectId(e.executor.object_id)}</span>
+                    </td>
+                    <td className="mono">
+                      {e.worker_names.join(", ")}
+                      {e.workers > e.worker_names.length && ` … (${formatCount(e.workers)})`}
+                    </td>
+                    <td className="mono heap-class" title={e.thread_factory ?? undefined}>
+                      {e.thread_factory ? simpleName(e.thread_factory) : "—"}
+                    </td>
+                    <td className="num">{formatBytes(e.workers_retained_bytes)}</td>
+                    <td>{pathBtn(e.executor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!allExecutors && executors.length > LIST_LIMIT && (
+            <button type="button" className="btn heap-more" onClick={() => setAllExecutors(true)}>
+              {t("heap.leaks.showAll", { count: formatCount(executors.length) })}
+            </button>
+          )}
+        </>
+      )}
+
+      {tl.entries > 0 && (
+        <>
+          <h3>
+            {t("heap.leaks.threadLocals", {
+              entries: formatCount(tl.entries),
+              bytes: formatBytes(tl.retained_bytes),
+              threads: formatCount(tl.threads.length),
+              stale: formatCount(tl.stale_entries),
+              staleBytes: formatBytes(tl.stale_bytes),
+            })}
+          </h3>
+          <div className="table-scroll">
+            <table className="heap-table" data-testid="heap-leak-threadlocals">
+              <thead>
+                <tr>
+                  <th>{t("heap.leaks.colKey")}</th>
+                  <th className="num">{t("heap.leaks.colThreads")}</th>
+                  <th className="num">{t("heap.leaks.colValues")}</th>
+                  <th className="num">{t("heap.col.retained")}</th>
+                  <th>{t("heap.leaks.colValueClass")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {tl.keys.slice(0, LIST_LIMIT).map((k, i) => (
+                  <tr key={k.key?.index ?? `stale-${i}`} className={k.key ? undefined : "heap-leak-stale"}>
+                    <td className="mono heap-class">
+                      {k.key ? (
+                        <>
+                          {k.key.class_name} <span className="heap-object-id">{formatObjectId(k.key.object_id)}</span>
+                        </>
+                      ) : (
+                        <strong>{t("heap.leaks.staleKey")}</strong>
+                      )}
+                    </td>
+                    <td className="num">{formatCount(k.threads)}</td>
+                    <td className="num">{formatCount(k.entries)}</td>
+                    <td className="num">{formatBytes(k.retained_bytes)}</td>
+                    <td className="mono heap-class">{k.value_class ?? "—"}</td>
+                    <td>{k.key && pathBtn(k.key)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 type ThreadSort = "retained" | "name" | "state" | "max-local";
 
 function stateLabel(s: ThreadRow["state"]): string {
@@ -1123,6 +1355,7 @@ export default function HeapResults(props: Props) {
               </div>
             )}
           </section>
+          {analysis && <ThreadLeaksPanel analysis={analysis} onPath={onPath} />}
         </main>
       </div>
     </div>

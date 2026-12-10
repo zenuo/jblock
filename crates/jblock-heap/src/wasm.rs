@@ -32,6 +32,7 @@ use crate::report::{
 };
 use crate::source::{BlockCache, ReadAt};
 use crate::suspects::leak_suspects;
+use crate::threadleaks::thread_leaks;
 use crate::threads::{thread_details, thread_overview, ThreadRow};
 use crate::summary::{query_histogram, HeapSummary, HistogramQuery, SummaryBuilder, SummaryOptions};
 
@@ -283,6 +284,18 @@ impl HeapSession {
         }
     }
 
+    /// Fill the thread overview cache (feat-098).
+    fn thread_rows(&mut self) -> Result<(), JsValue> {
+        self.analyzed()?;
+        if self.threads.is_none() {
+            let _ = self.reader();
+            let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
+            let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
+            self.threads = Some(thread_overview(ix, dt, reader));
+        }
+        Ok(())
+    }
+
     /// Children of `parent` (an object index, or `undefined` for the top level).
     pub fn dominators(&mut self, parent: Option<u32>, offset: u32, limit: u32) -> Result<JsValue, JsValue> {
         self.analyzed()?;
@@ -315,14 +328,18 @@ impl HeapSession {
 
     /// Thread overview (feat-098): every thread with name, state, sizes, largest retained first.
     pub fn threads(&mut self) -> Result<JsValue, JsValue> {
-        self.analyzed()?;
-        if self.threads.is_none() {
-            let _ = self.reader();
-            let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
-            let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
-            self.threads = Some(thread_overview(ix, dt, reader));
-        }
-        to_js(self.threads.as_ref().expect("filled above"))
+        self.thread_rows()?;
+        to_js(self.threads.as_ref().expect("filled by thread_rows()"))
+    }
+
+    /// Thread-leak analysis (feat-100): name templates, executors (orphaned or
+    /// not), ThreadLocal values and findings HT01–HT05.
+    #[wasm_bindgen(js_name = threadLeaks)]
+    pub fn thread_leaks(&mut self) -> Result<JsValue, JsValue> {
+        self.thread_rows()?;
+        let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
+        let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
+        to_js(&thread_leaks(ix, dt, reader, self.threads.as_ref().expect("filled by thread_rows()")))
     }
 
     /// Stack frames of one thread with the local variables each frame holds.

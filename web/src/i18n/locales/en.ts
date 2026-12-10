@@ -114,6 +114,7 @@ export const en: Messages = {
   "findings.livelockTitle": "Livelock across dumps ({count} threads)",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "Thread leak across dumps ({count} new/sample threads)",
+  "findings.poolPerCallTitle": "A new thread pool per call: {template} ({pools} pools)",
   "findings.legendBtn": "Legend",
   "legend.close": "Close",
   "legend.peerSample": "Showing {shown} of {total}",

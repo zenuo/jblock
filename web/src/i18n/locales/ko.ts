@@ -114,6 +114,7 @@ export const ko: Messages = {
   "findings.livelockTitle": "덤프 간 라이브락 ({count}개 스레드)",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "덤프 간 스레드 누수 (신규/샘플 {count})",
+  "findings.poolPerCallTitle": "호출마다 새 스레드 풀: {template} (풀 {pools}개)",
   "findings.legendBtn": "범례",
   "legend.close": "닫기",
   "legend.peerSample": "{shown} / {total}개 표시",

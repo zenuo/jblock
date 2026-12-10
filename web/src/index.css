@@ -3182,3 +3182,18 @@ th {
   font-size: 0.85rem;
   color: var(--accent);
 }
+
+/* Thread leaks (feat-100) */
+.heap-leak-threads {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.heap-leak-threads .heap-kind {
+  margin-right: 0.3rem;
+}
+
+.heap-leak-stale td {
+  background: #fff8e1;
+}

@@ -121,6 +121,10 @@ workerScope.onmessage = (event: MessageEvent<HeapWorkerRequest>) => {
           reply({ id: msg.id, type: "ok", result: requireSession().threadDetails(msg.index) });
           break;
         }
+        case "threadLeaks": {
+          reply({ id: msg.id, type: "ok", result: requireSession().threadLeaks() });
+          break;
+        }
         case "suspects": {
           reply({ id: msg.id, type: "ok", result: requireSession().suspects(msg.thresholdPercent) });
           break;

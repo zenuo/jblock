@@ -114,6 +114,7 @@ export const zh: Messages = {
   "findings.livelockTitle": "跨转储活锁（{count} 个线程）",
   "findings.threadLeakDetail": "{detail}",
   "findings.threadLeakTitle": "跨转储线程泄漏（{count} 个新/样例线程）",
+  "findings.poolPerCallTitle": "每次调用新建线程池：{template}（{pools} 个线程池）",
   "findings.legendBtn": "图例",
   "legend.close": "关闭",
   "legend.peerSample": "显示 {shown} / {total} 个",

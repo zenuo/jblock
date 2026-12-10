@@ -135,6 +135,21 @@ pub struct PatternHit {
     pub thread_names: Vec<String>,
     /// Machine-readable evidence for tests and exports.
     pub detail: String,
+    /// Thread-leak hits: thread name templates (digits → `#`) behind the hit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<TemplateCount>,
+}
+
+/// Threads whose names differ only in their numbers (feat-100).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateCount {
+    /// `pool-#-thread-#`
+    pub template: String,
+    pub threads: usize,
+    /// Distinct values of the first number (`pool-#-…`: how many pools).
+    pub pools: usize,
+    /// Series: threads of this template added since the first dump; `None` for a single dump.
+    pub added: Option<usize>,
 }
 
 /// The full analysis result returned to the frontend.
@@ -831,6 +846,9 @@ fn detect_patterns(threads: &[ThreadInfo]) -> Vec<PatternHit> {
     if let Some(hit) = detect_dns_resolution_stall(threads) {
         out.push(hit);
     }
+    if let Some(hit) = detect_pool_per_call(threads) {
+        out.push(hit);
+    }
     out
 }
 
@@ -880,6 +898,7 @@ fn detect_thread_pool_exhaustion(threads: &[ThreadInfo]) -> Option<PatternHit> {
     };
     let names: Vec<String> = pool.iter().map(|t| t.name.clone()).collect();
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::ThreadPoolExhaustion,
         severity: severity.to_string(),
         detail: format!(
@@ -980,6 +999,7 @@ fn detect_sync_io_hotspot(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::SyncIoHotspot,
         severity: severity.to_string(),
         detail: format!(
@@ -1067,6 +1087,7 @@ fn detect_dangerous_hot_lock_owner(threads: &[ThreadInfo]) -> Option<PatternHit>
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::DangerousHotLockOwner,
         severity: severity.to_string(),
         detail: format!(
@@ -1169,6 +1190,7 @@ fn detect_connection_pool_borrow(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::ConnectionPoolBorrow,
         severity: severity.to_string(),
         detail: format!(
@@ -1247,6 +1269,7 @@ fn detect_future_latch_wait_tree(threads: &[ThreadInfo]) -> Option<PatternHit> {
     };
     let kind_list = kinds.into_iter().collect::<Vec<_>>().join("+");
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::FutureLatchWaitTree,
         severity: severity.to_string(),
         detail: format!(
@@ -1324,6 +1347,7 @@ fn detect_logging_appender_contention(threads: &[ThreadInfo]) -> Option<PatternH
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::LoggingAppenderContention,
         severity: severity.to_string(),
         detail: format!(
@@ -1398,6 +1422,7 @@ fn detect_busy_wait_spin_hotspot(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::BusyWaitSpinHotspot,
         severity: severity.to_string(),
         detail: format!(
@@ -1489,6 +1514,7 @@ fn detect_condition_park_starvation(threads: &[ThreadInfo]) -> Option<PatternHit
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::ConditionParkStarvation,
         severity: severity.to_string(),
         detail: format!(
@@ -1573,6 +1599,7 @@ fn detect_lock_order_inconsistency(threads: &[ThreadInfo]) -> Option<PatternHit>
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::LockOrderInconsistency,
         severity: severity.to_string(),
         detail: format!(
@@ -1717,6 +1744,7 @@ fn detect_finalizer_pressure(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::FinalizerPressure,
         severity: severity.to_string(),
         detail: format!(
@@ -1818,6 +1846,7 @@ fn detect_sleep_as_scheduler(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::SleepAsScheduler,
         severity: severity.to_string(),
         detail: format!(
@@ -1916,6 +1945,7 @@ fn detect_framework_pool_saturation(threads: &[ThreadInfo]) -> Option<PatternHit
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::FrameworkPoolSaturation,
         severity: severity.to_string(),
         detail: format!(
@@ -2000,6 +2030,7 @@ fn detect_dns_resolution_stall(threads: &[ThreadInfo]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::DnsResolutionStall,
         severity: severity.to_string(),
         detail: format!(
@@ -2018,7 +2049,85 @@ fn app_thread_count(a: &Analysis) -> usize {
         .count()
 }
 
+/// `pool-12-thread-3` → (`pool-#-thread-#`, first number 12); same rule as
+/// the heap dump analysis (crates/jblock-heap/src/threadleaks.rs).
+pub fn name_template(name: &str) -> (String, Option<u64>) {
+    let mut out = String::with_capacity(name.len());
+    let mut first = None;
+    let mut digits = String::new();
+    let flush = |digits: &mut String, out: &mut String, first: &mut Option<u64>| {
+        if !digits.is_empty() {
+            if first.is_none() {
+                *first = Some(digits.parse().unwrap_or(u64::MAX));
+            }
+            out.push('#');
+            digits.clear();
+        }
+    };
+    for c in name.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            flush(&mut digits, &mut out, &mut first);
+            out.push(c);
+        }
+    }
+    flush(&mut digits, &mut out, &mut first);
+    (out, first)
+}
+
+/// Thread names and threads per first number, by name template (application
+/// threads whose names contain a number).
+type TemplateGroups<'a> = BTreeMap<String, (Vec<&'a str>, BTreeMap<u64, usize>)>;
+
+fn template_groups<'a>(threads: impl Iterator<Item = &'a ThreadInfo>) -> TemplateGroups<'a> {
+    let mut groups: TemplateGroups<'a> = BTreeMap::new();
+    for t in threads.filter(|t| !is_jvm_noise_thread(&t.name)) {
+        let (template, first) = name_template(&t.name);
+        if !template.contains('#') {
+            continue;
+        }
+        let g = groups.entry(template).or_default();
+        g.0.push(t.name.as_str());
+        if let Some(n) = first {
+            *g.1.entry(n).or_default() += 1;
+        }
+    }
+    groups
+}
+
+/// A new pool per call (heap rule HT02): one template with a pool number and
+/// a thread number (`pool-#-thread-#`) over ≥ 20 pool numbers, at most two
+/// threads each.
+const POOL_PER_CALL_MIN_POOLS: usize = 20;
+const POOL_PER_CALL_MAX_THREADS: usize = 2;
+
+fn detect_pool_per_call(threads: &[ThreadInfo]) -> Option<PatternHit> {
+    let mut hits: Vec<(String, Vec<&str>, usize)> = template_groups(threads.iter())
+        .into_iter()
+        .filter(|(template, (_, pools))| {
+            template.matches('#').count() >= 2
+                && pools.len() >= POOL_PER_CALL_MIN_POOLS
+                && pools.values().all(|&n| n <= POOL_PER_CALL_MAX_THREADS)
+        })
+        .map(|(template, (names, pools))| (template, names, pools.len()))
+        .collect();
+    hits.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    let (template, names, pools) = hits.first()?;
+    Some(PatternHit {
+        kind: PatternKind::ThreadLeak,
+        severity: "warning".to_string(),
+        detail: format!("{template}: {} threads in {pools} pools (a new pool per call?)", names.len()),
+        thread_names: names.iter().take(8).map(|n| n.to_string()).collect(),
+        templates: hits
+            .iter()
+            .map(|(template, names, pools)| TemplateCount { template: template.clone(), threads: names.len(), pools: *pools, added: None })
+            .collect(),
+    })
+}
+
 /// Thread leak: non-JVM-noise thread count grows across an ordered dump series.
+
 fn detect_thread_leak(dumps: &[Analysis]) -> Option<PatternHit> {
     if dumps.len() < 2 {
         return None;
@@ -2065,16 +2174,32 @@ fn detect_thread_leak(dumps: &[Analysis]) -> Option<PatternHit> {
         .collect::<Vec<_>>()
         .join(" → ");
     let severity = if growth >= 10 { "critical" } else { "warning" };
+    // Which name templates grew, and over how many pool numbers.
+    let before = template_groups(dumps[0].threads.iter());
+    let mut templates: Vec<TemplateCount> = template_groups(dumps.last()?.threads.iter())
+        .into_iter()
+        .filter_map(|(template, (names, pools))| {
+            let had = before.get(&template).map_or(0, |(n, _)| n.len());
+            (names.len() > had).then(|| TemplateCount { threads: names.len(), pools: pools.len(), added: Some(names.len() - had), template })
+        })
+        .collect();
+    templates.sort_by(|a, b| b.added.cmp(&a.added).then_with(|| a.template.cmp(&b.template)));
+    let growing = templates
+        .iter()
+        .take(3)
+        .map(|t| format!("{} +{} ({} pools)", t.template, t.added.unwrap_or(0), t.pools))
+        .collect::<Vec<_>>()
+        .join(", ");
     Some(PatternHit {
         kind: PatternKind::ThreadLeak,
         severity: severity.to_string(),
-        detail: format!(
-            "app thread count {} across {} dumps (+{})",
-            count_path,
-            dumps.len(),
-            growth
-        ),
+        detail: if growing.is_empty() {
+            format!("app thread count {} across {} dumps (+{})", count_path, dumps.len(), growth)
+        } else {
+            format!("app thread count {} across {} dumps (+{}); growing: {growing}", count_path, dumps.len(), growth)
+        },
         thread_names: new_names,
+        templates,
     })
 }
 
@@ -2138,6 +2263,7 @@ fn detect_livelock(dumps: &[Analysis]) -> Option<PatternHit> {
         "warning"
     };
     Some(PatternHit {
+        templates: Vec::new(),
         kind: PatternKind::Livelock,
         severity: severity.to_string(),
         detail: format!(
@@ -4073,6 +4199,60 @@ Full thread dump OpenJDK 64-Bit Server VM:
             hit.thread_names
         );
         assert_eq!(series.dumps.len(), 3);
+    }
+
+    /// jstack text with one idle pool worker per name.
+    fn dump_of(names: &[String]) -> String {
+        let mut out = String::from("Full thread dump OpenJDK 64-Bit Server VM:\n\n");
+        for (i, n) in names.iter().enumerate() {
+            out += &format!(
+                "\"{n}\" #{} prio=5 os_prio=0 tid=0x{i:x} nid=0x{i:x} waiting on condition [0x1]\n   java.lang.Thread.State: WAITING (parking)\n        at jdk.internal.misc.Unsafe.park(Native Method)\n        at java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1070)\n\n",
+                i + 10
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn name_templates_replace_numbers() {
+        assert_eq!(name_template("pool-12-thread-3"), ("pool-#-thread-#".to_string(), Some(12)));
+        assert_eq!(name_template("http-nio-8080-exec-10"), ("http-nio-#-exec-#".to_string(), Some(8080)));
+        assert_eq!(name_template("main"), ("main".to_string(), None));
+    }
+
+    /// One dump: ≥ 20 pools of ≤ 2 threads under one `pool-#-thread-#` template.
+    #[test]
+    fn detects_pool_per_call_in_one_dump() {
+        let names: Vec<String> = (1..=25).map(|p| format!("pool-{p}-thread-1")).chain(["main".to_string()]).collect();
+        let a = analyze(&dump_of(&names));
+        let hit = a.patterns.iter().find(|p| p.kind == PatternKind::ThreadLeak).expect("pool per call");
+        assert_eq!(hit.severity, "warning");
+        assert_eq!(hit.detail, "pool-#-thread-#: 25 threads in 25 pools (a new pool per call?)");
+        assert_eq!(hit.templates, vec![TemplateCount { template: "pool-#-thread-#".into(), threads: 25, pools: 25, added: None }]);
+        assert_eq!(hit.thread_names.len(), 8);
+        // Not: too few pools, big pools, or plainly numbered threads.
+        for names in [
+            (1..=19).map(|p| format!("pool-{p}-thread-1")).collect::<Vec<_>>(),
+            (1..=20).flat_map(|p| (1..=3).map(move |t| format!("pool-{p}-thread-{t}"))).collect(),
+            (0..40).map(|i| format!("worker-{i}")).collect(),
+        ] {
+            let a = analyze(&dump_of(&names));
+            assert!(a.patterns.iter().all(|p| p.kind != PatternKind::ThreadLeak), "{:?}", &names[..3]);
+        }
+    }
+
+    /// A series: the growing template and its pool count are part of the hit.
+    #[test]
+    fn thread_leak_series_names_growing_templates() {
+        let dump = |pools: usize| {
+            let names: Vec<String> = (1..=pools).map(|p| format!("pool-{p}-thread-1")).chain(["main".to_string(), "http-1".to_string()]).collect();
+            dump_of(&names)
+        };
+        let (d0, d1, d2) = (dump(2), dump(6), dump(12));
+        let series = analyze_series(&[d0.as_str(), d1.as_str(), d2.as_str()]);
+        let hit = series.cross_patterns.iter().find(|p| p.kind == PatternKind::ThreadLeak).expect("thread leak");
+        assert_eq!(hit.detail, "app thread count 4 → 8 → 14 across 3 dumps (+10); growing: pool-#-thread-# +10 (12 pools)");
+        assert_eq!(hit.templates, vec![TemplateCount { template: "pool-#-thread-#".into(), threads: 12, pools: 12, added: Some(10) }]);
     }
 
     #[test]

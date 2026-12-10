@@ -150,6 +150,7 @@ export type CoreMessageKey =
   | "findings.dnsStallTitle"
   | "findings.dnsStallDetail"
   | "findings.threadLeakTitle"
+  | "findings.poolPerCallTitle"
   | "findings.threadLeakDetail"
   | "findings.livelockTitle"
   | "findings.livelockDetail"

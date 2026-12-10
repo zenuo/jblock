@@ -28,7 +28,8 @@ export type ReportSectionId =
   | "heap-path"
   | "heap-arrays"
   | "heap-roots"
-  | "heap-threads";
+  | "heap-threads"
+  | "heap-thread-leaks";
 
 export interface ReportSection {
   id: ReportSectionId;
@@ -63,6 +64,7 @@ export const NAV_LABEL_KEYS: Record<ReportSectionId, MessageKey> = {
   "heap-arrays": "heap.nav.arrays",
   "heap-roots": "heap.nav.roots",
   "heap-threads": "heap.nav.threads",
+  "heap-thread-leaks": "heap.nav.threadLeaks",
 };
 
 export function sectionDomId(id: ReportSectionId): string {
@@ -121,5 +123,6 @@ export function heapReportSections(opts: { analyzed: boolean }): ReportSection[]
   items.push({ id: "heap-histogram" });
   if (opts.analyzed) items.push({ id: "heap-retained" }, { id: "heap-dominators" }, { id: "heap-path" });
   items.push({ id: "heap-arrays" }, { id: "heap-roots" }, { id: "heap-threads" });
+  if (opts.analyzed) items.push({ id: "heap-thread-leaks" });
   return items;
 }

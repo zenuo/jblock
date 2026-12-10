@@ -292,3 +292,79 @@ export interface SuspectsReport {
   total_bytes: number;
   suspects: LeakSuspect[];
 }
+
+/** Thread-leak analysis (feat-100); mirrors `jblock_heap::threadleaks`. */
+export interface TemplateStateCount {
+  state: ThreadState | null;
+  count: number;
+}
+
+export interface TemplateGroup {
+  template: string;
+  threads: number;
+  idle: number;
+  states: TemplateStateCount[];
+  retained_bytes: number;
+  first_numbers: number;
+  max_per_first_number: number;
+  executors: number;
+  orphaned_executors: number;
+  samples: string[];
+}
+
+export type ExecutorKind = "thread-pool" | "fork-join" | "timer";
+
+export interface ExecutorRow {
+  kind: ExecutorKind;
+  executor: ObjectRow;
+  workers: number;
+  worker_names: string[];
+  orphaned: boolean;
+  thread_factory: string | null;
+  workers_retained_bytes: number;
+}
+
+export interface ThreadLocalRow {
+  thread: number;
+  thread_object_id: number;
+  name: string | null;
+  entries: number;
+  stale_entries: number;
+  retained_bytes: number;
+  stale_bytes: number;
+}
+
+export interface ThreadLocalKeyRow {
+  /** `null`: stale entries (key collected). */
+  key: ObjectRow | null;
+  threads: number;
+  entries: number;
+  retained_bytes: number;
+  value_class: string | null;
+}
+
+export interface ThreadLocalSummary {
+  entries: number;
+  stale_entries: number;
+  retained_bytes: number;
+  stale_bytes: number;
+  threads: ThreadLocalRow[];
+  keys: ThreadLocalKeyRow[];
+}
+
+/** HT01–HT05; `detail` is `key=value;…` like the GC findings. */
+export interface ThreadLeakFinding {
+  rule: string;
+  severity: "critical" | "warning" | "info";
+  detail: string;
+  threads: string[];
+  objects: ObjectRow[];
+}
+
+export interface ThreadLeakReport {
+  templates: TemplateGroup[];
+  executors: ExecutorRow[];
+  thread_locals: ThreadLocalSummary;
+  findings: ThreadLeakFinding[];
+  fields_read: boolean;
+}

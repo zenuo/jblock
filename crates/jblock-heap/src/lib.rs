@@ -20,6 +20,7 @@ pub mod source;
 pub mod summary;
 pub mod suspects;
 pub mod symbols;
+pub mod threadleaks;
 pub mod threads;
 #[cfg(test)]
 mod testutil;

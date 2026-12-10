@@ -742,4 +742,26 @@ mod tests {
         assert_eq!(r["suspects"][3]["thread"]["thread"]["name"], "jblock-tl-owner");
         std::fs::remove_file(path).unwrap();
     }
+
+    #[test]
+    fn cli_heap_thread_leaks() {
+        let path = hprof_temp("jdk8-threads", None);
+        // Part of the default heap output.
+        let (code, out, err) = run_paths(vec![path.clone()], CliOptions::default());
+        assert_eq!(code, CliExit::Ok, "{err}");
+        let at = out.find("THREAD LEAKS  4 finding(s)").unwrap();
+        for rule in ["HT01 critical", "HT02 warning", "HT04 warning", "HT05 warning"] {
+            assert!(out[at..].contains(rule), "{rule}: {out}");
+        }
+        assert!(out.contains("count 23 · thread pools 20 · fork join 0 · timers 3"), "{out}");
+        assert!(out.contains("factories java.util.concurrent.Executors$DefaultThreadFactory:20\n"), "{out}");
+        assert!(out.contains("Executors  33 (23 orphaned)") && out.contains("5 stale (320 KB)"), "{out}");
+        let (_, json, _) = run_paths(vec![path.clone()], CliOptions { output: OutputFormat::Json, sections: vec![Section::ThreadLeaks], ..CliOptions::default() });
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let r = &v["analysis"]["thread_leaks"];
+        assert_eq!(r["executors"].as_array().unwrap().iter().filter(|e| e["orphaned"] == true).count(), 23);
+        assert_eq!(r["thread_locals"]["stale_entries"], 5);
+        assert_eq!(r["templates"][0]["template"], "pool-#-thread-#");
+        std::fs::remove_file(path).unwrap();
+    }
 }
