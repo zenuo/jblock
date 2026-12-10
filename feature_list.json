@@ -1345,6 +1345,22 @@
         "Thread dumps: name-template grouping and distinct pool numbers in the ThreadLeak pattern (single dump and series), with tests"
       ],
       "evidence": "crates/jblock-heap/src/threadleaks.rs: name templates (digits → #) with threads / idle / pool numbers / executors / orphaned / retained; executor of each worker (ThreadPoolExecutor$Worker.this$0, ForkJoinWorkerThread.pool, TimerThread.queue — dropped Timer objects are gone from both dumps); orphaned executors via one BFS from the GC roots that does not enter worker threads, Reference.referent edges, PhantomReferences (Cleaner: Timer$ThreadReaper) or MonitorUsed roots (index keeps a Reference's referent as its last edge, flagged in the kind byte: no extra memory, dominators/MAT parity unchanged); ThreadLocal values per thread and per key incl. stale entries; HT01–HT05 with key=value evidence. Exact on the scenario (JDK 21 and 8): orphaned = the 20 pools not kept in POOLS + 3 Timers, the 10 kept pools referenced; stale entries = 5 × 65,552 B on jblock-tl-owner; POOL_LOCAL 30 threads × 98,320 B; findings HT01 critical (23), HT02 (pool-#-thread-#, 30 pools), HT04 (2.74% / 2.9%), HT05 jblock-holder. rule_thresholds covers each rule's boundaries on synthetic input (HT02 tightened after a false positive on the corpus's worker-# threads: needs pool + thread numbers or ≥ 20 executors). wasm threadLeaks(); web Thread leaks block (findings, templates, executors with orphaned filter + path buttons, ThreadLocals incl. stale row; 8 locales; scripts/test-heap-findings.mjs 5 rules × 8 locales); CLI THREAD LEAKS section (default), -s thread-leaks, JSON analysis.thread_leaks. Thread dumps (parser.rs): PatternHit.templates; single dump → ThreadLeak 'a new pool per call' (≥ 20 pools of ≤ 2 threads, same rule as HT02); series → growth per template in detail + templates; web title per case (8 locales). Browser (Chrome): /tmp/jblock-browser/check-100.mjs (jdk21/jdk8 HT01/02/04/05, orphaned-only → 23 executors, ThreadLocal rows, orphan path = worker Thread → <java local> → ThreadPoolExecutor, zh, no errors) and check-100-td.mjs (single dump 25 pools, series +10 (12 pools), zh); regressions check-094/095/098/099 pass (stale local wasm64 artifact rebuilt). 2.6 GB corpus: CLI 10.3 s unchanged; browser (wasm64) analysis 16.85 s vs 16.7 s for the feat-099 build on the same machine, suspects + threads + leaks ready at 19.8 s, no thread-leak findings (HT02 false positive fixed)."
+    },
+    {
+      "id": "feat-101",
+      "name": "Unified Load sample menu (thread dump / GC log / heap dump)",
+      "description": "The home page's 'Load sample' and 'GC log sample' buttons become one 'Load sample' dropdown with three entries: the thread dump sample, the JDK 21 G1 GC log, and a new heap dump sample (tests/fixtures/heap/jdk8-threads.hprof.gz copied to web/src/sampleHeap.hprof.gz, 629 KB, emitted as a Vite asset and fetched on demand into the normal heap import path).",
+      "dependencies": [
+        "feat-081",
+        "feat-100"
+      ],
+      "status": "done",
+      "acceptance": [
+        "One Load sample button on the home page opens a menu of thread dump / GC log / heap dump samples",
+        "Each entry loads and analyzes its sample (heap sample shows Leak suspects and Thread leaks)",
+        "Labels and hints in 8 locales"
+      ],
+      "evidence": "web/src/SampleMenu.tsx (menu after LanguageMenu: outside click / Escape close, role=menu, testids load-sample / load-thread-sample / load-gc-sample / load-heap-sample); App.tsx loadSample(kind) — heap entry fetches the ?url asset and goes through onFiles like a picked file; app.loadGcSample removed, app.sample{Thread,Gc,Heap}{,Hint} in 8 locales; hero no longer clips overflow unless collapsed so the menu can extend below it. Headless Chrome on the production build (vite preview): home CTA has 4 controls, each menu entry loads (thread: Deadlocks detected (1); GC: Pause timeline; heap: Leak suspects first, 40 threads, file sample-heap.hprof.gz). e2e feat-101 static checks (byte-identical fixture copy, menu wiring, 8 locales). ./init.sh exit 0."
     }
   ]
 }

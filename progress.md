@@ -2,14 +2,15 @@
 
 ## Current State
 
-**Last Updated:** 2026-12-10 (thread / leak analysis)
-**Active Feature:** Heap thread & leak analysis after Eclipse MAT — feat-097 … feat-100 all done (design `docs/design/heap-thread-leak-analysis.md`)
+**Last Updated:** 2026-12-10 (sample menu)
+**Active Feature:** feat-101 unified Load sample menu done; before it, heap thread & leak analysis after Eclipse MAT — feat-097 … feat-100 all done (design `docs/design/heap-thread-leak-analysis.md`)
 
 ### What's Done
 
 - [x] feat-097 ThreadLeakWorkload fixtures (JDK 21 / 8) + committed MAT Leak Suspects / thread overview expectations
 - [x] feat-098 thread overview + stack-frame locals (MAT Thread Overview / Details): same thread set as MAT, retained equal 41/41 (JDK 8), 53/55 (JDK 21, 2 = JDK 15+ field packing)
 - [x] feat-099 Leak Suspects identical to MAT's report on both fixtures (3 suspects, bytes, shares, accumulation addresses, thread frame/local, top consumers); defaults p = 10%, r = 0.7 decided from the comparison (design §4.4)
+- [x] feat-101 one "Load sample" dropdown on the home page (thread dump / GC log / new heap dump sample = jdk8-threads fixture, 629 KB asset fetched on demand)
 - [x] feat-100 thread leaks beyond MAT: name templates, executor ownership, orphaned executors (exactly the 20 dropped pools + 3 Timers), ThreadLocal values + stale entries (exactly 5), HT01–HT05 (web 8 locales + CLI); thread dumps: single-dump "new pool per call" + series growth per template
 
 ### What's In Progress
@@ -18,7 +19,7 @@
 
 ### What's Next
 
-1. Publish: push `main` (6 local commits after 9bcd329, the user's last push), tag `v0.1.0` for the release job — both outward-facing, ask first.
+1. Publish: push `main` (7 local commits after 9bcd329, the user's last push), tag `v0.1.0` for the release job — both outward-facing, ask first.
 2. Optional: thread-leak legend modal still describes the cross-dump case only (single-dump pool-per-call hits reuse it).
 3. M4 items from the HPROF plan only if real dumps need them.
 

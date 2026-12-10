@@ -81,7 +81,7 @@ cd web
 pnpm run dev        # 先用 wasm-pack 构建 WASM（dev 模式），再启动 Vite
 ```
 
-打开 http://localhost:5173/ ，点击 **Load sample**（含死锁 / 热锁竞争 / JVM 噪音线程的示例 dump）或 **GC log sample**（真实 JDK 21 G1 日志），**Choose files…** / **Choose folder…** 选择本地文件，或 **Paste** / Ctrl+V 从剪贴板导入。
+打开 http://localhost:5173/ ，点击 **Load sample** 选择示例：线程转储（死锁 / 热锁竞争 / JVM 噪音线程）、GC 日志（真实 JDK 21 G1 日志）或堆转储（JDK 8 HPROF，含泄漏嫌疑与孤立线程池），**Choose files…** / **Choose folder…** 选择本地文件，或 **Paste** / Ctrl+V 从剪贴板导入。
 
 > 说明：WASM 不会随前端热更新自动重建。修改了 `src/*.rs` 后，需要重新运行
 > `pnpm run wasm`（或重启 `pnpm run dev`）以重建 `web/src/wasm/`。

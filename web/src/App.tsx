@@ -45,6 +45,8 @@ import LanguageMenu from "./LanguageMenu";
 import PasteDumpModal from "./PasteDumpModal";
 import Results from "./Results";
 import { SAMPLE_DUMP } from "./sampleDump";
+import sampleHeapUrl from "./sampleHeap.hprof.gz?url";
+import SampleMenu, { type SampleKind } from "./SampleMenu";
 import { sha256Hex } from "./sha256";
 import type { Analysis, MultiDumpAnalysis, PatternHit } from "./types";
 
@@ -481,17 +483,27 @@ export default function App() {
     </label>
   );
 
-  const sampleControl = (
-    <button
-      type="button"
-      className="btn"
-      data-testid="load-sample"
-      onClick={() => void runImport([{ text: SAMPLE_DUMP, name: "sample.txt" }])}
-      disabled={busy}
-    >
-      {t("app.loadSample")}
-    </button>
+  const loadSample = useCallback(
+    async (kind: SampleKind) => {
+      if (kind === "thread") {
+        await runImport([{ text: SAMPLE_DUMP, name: "sample.txt" }]);
+      } else if (kind === "gc") {
+        const m = await import("./sampleGc.log?raw");
+        await runImport([{ text: m.default, name: "sample-g1-gc.log" }]);
+      } else {
+        try {
+          const res = await fetch(sampleHeapUrl);
+          if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+          await onFiles([new File([await res.blob()], "sample-heap.hprof.gz")]);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      }
+    },
+    [runImport, onFiles],
   );
+
+  const sampleControl = <SampleMenu disabled={busy} onPick={(kind) => void loadSample(kind)} />;
 
   const chooseFolderControl = (
     <label
@@ -533,20 +545,6 @@ export default function App() {
         }}
       />
     </label>
-  );
-
-  const gcSampleControl = (
-    <button
-      type="button"
-      className="btn"
-      data-testid="load-gc-sample"
-      onClick={() =>
-        void import("./sampleGc.log?raw").then((m) => runImport([{ text: m.default, name: "sample-g1-gc.log" }]))
-      }
-      disabled={busy}
-    >
-      {t("app.loadGcSample")}
-    </button>
   );
 
   const pasteClipboardControl = (
@@ -660,7 +658,6 @@ export default function App() {
               {chooseFolderControl}
               {pasteClipboardControl}
               {sampleControl}
-              {gcSampleControl}
             </div>
           )}
 

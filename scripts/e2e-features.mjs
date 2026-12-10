@@ -1764,7 +1764,7 @@ FEATURE_CHECKS["feat-081"] = {
     }),
     () => ({
       ok:
-        contains("web/src/App.tsx", 'data-testid="load-gc-sample"') &&
+        contains("web/src/SampleMenu.tsx", '"load-gc-sample"') &&
         contains("web/src/HelpModal.tsx", 'data-testid="help-gc"') &&
         ["en", "zh", "pt", "es", "nl", "fr", "ja", "ko"].every((l) => /GC/.test(readText(`web/src/i18n/locales/${l}.ts`).match(/"home.pointFormats": "([^"]*)"/)[1])) &&
         containsAll("README.md", ["GC 日志分析", "docs/design/gc-log-analysis.md", "--grouping", "GC01–GC14"]),
@@ -2198,6 +2198,28 @@ FEATURE_CHECKS["feat-100"] = {
         contains("web/src/analysisUi.ts", "findings.poolPerCallTitle") &&
         contains("docs/design/heap-thread-leak-analysis.md", "实现结论（feat-100"),
       detail: "web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions",
+    }),
+  ],
+};
+
+FEATURE_CHECKS["feat-101"] = {
+  cargo: [],
+  static: [
+    () => ({
+      ok: readFileSync(path.join(ROOT, "web/src/sampleHeap.hprof.gz")).equals(
+        readFileSync(path.join(ROOT, "tests/fixtures/heap/jdk8-threads.hprof.gz")),
+      ),
+      detail: "heap sample is a byte copy of the jdk8-threads fixture",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/SampleMenu.tsx", ['data-testid="load-sample"', '"load-thread-sample"', '"load-gc-sample"', '"load-heap-sample"']) &&
+        containsAll("web/src/App.tsx", ["<SampleMenu", "sampleHeap.hprof.gz?url"]) &&
+        !contains("web/src/App.tsx", "gcSampleControl") &&
+        ["en", "zh", "pt", "es", "nl", "fr", "ja", "ko"].every((l) =>
+          containsAll(`web/src/i18n/locales/${l}.ts`, ['"app.sampleThread"', '"app.sampleGc"', '"app.sampleHeap"', '"app.sampleHeapHint"']),
+        ),
+      detail: "one Load sample menu (thread dump / GC log / heap dump) in 8 locales",
     }),
   ],
 };

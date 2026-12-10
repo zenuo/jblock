@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-10T09:56:18.488Z",
+  "generated_at": "2026-12-10T12:49:35.351Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
-    "total": 100,
-    "pass": 100,
+    "total": 101,
+    "pass": 101,
     "fail": 0,
     "cargo_status": 0,
     "cargo_passed": 261,
@@ -3400,6 +3400,24 @@
           "name": "static:web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions",
           "ok": true,
           "detail": "web thread-leaks block (8 locales); thread-dump pool-per-call + series template growth; design doc conclusions"
+        }
+      ]
+    },
+    {
+      "id": "feat-101",
+      "name": "Unified Load sample menu (thread dump / GC log / heap dump)",
+      "status_in_list": "done",
+      "ok": true,
+      "checks": [
+        {
+          "name": "static:heap sample is a byte copy of the jdk8-threads fixture",
+          "ok": true,
+          "detail": "heap sample is a byte copy of the jdk8-threads fixture"
+        },
+        {
+          "name": "static:one Load sample menu (thread dump / GC log / heap dump) in 8 locales",
+          "ok": true,
+          "detail": "one Load sample menu (thread dump / GC log / heap dump) in 8 locales"
         }
       ]
     }

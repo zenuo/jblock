@@ -234,6 +234,68 @@ a.btn.icon-btn {
   height: 100%;
 }
 
+.sample-menu {
+  position: relative;
+}
+
+.sample-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sample-menu-caret {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.sample-menu-list {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 40;
+  margin: 0;
+  padding: 0.4rem;
+  list-style: none;
+  min-width: min(17rem, calc(100vw - 2rem));
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-soft);
+}
+
+.sample-menu-option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sample-menu-option:hover,
+.sample-menu-option:focus-visible {
+  background: rgba(0, 0, 0, 0.05);
+  outline: none;
+}
+
+.sample-menu-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sample-menu-hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -259,7 +321,6 @@ a.btn.icon-btn {
 }
 
 .home-intro-inner {
-  overflow: hidden;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -273,6 +334,11 @@ a.btn.icon-btn {
   opacity: 0;
   margin: 0;
   pointer-events: none;
+}
+
+/* Clip only while collapsing, so the sample menu can overflow the hero. */
+.home-intro.is-collapsed .home-intro-inner {
+  overflow: hidden;
 }
 
 .home-kicker {
