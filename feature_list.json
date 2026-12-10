@@ -1306,14 +1306,14 @@
         "feat-094",
         "feat-097"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Thread retained sizes equal MAT's thread overview on the new fixtures",
         "Locals are attributed to the right stack frame (scenario frame holding the large array)",
         "Thread state decoded correctly on JDK 8 and 21",
         "Web view (8 locales) and CLI output; browser verification recorded"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap/src/threads.rs: ThreadRow / thread_overview / thread_details; index keeps the frame number of Java-frame / JNI-local roots (StackLocal) and thread serials (ThreadRoot); thread fields read from Thread (JDK ≤18) or Thread.holder (19+), state from JVMTI threadStatus bits (VM.toThreadState order). Rows: live threads (thread roots) + analyzed Thread objects without a root (e.g. the terminated jblock-finished); max_local_retained excludes the thread itself (run()'s this). MAT parity (threads_match_eclipse_mat_overview against committed MAT thread_overview CSV): same thread set; retained/shallow equal for 41/41 threads on JDK 8 and 53/55 on JDK 21 (the 2 = JDK 15+ field packing, jblock follows the JVM layout). thread_details_attribute_locals_to_frames: jblock-holder's byte[2 MiB] is a <java local> of frame ThreadLeakWorkload$Holder.level3() (MAT: 2,097,168 B). path_to_root root kinds now from dominator_roots() (thread-attached locals no longer listed as separate roots). wasm: threads() / threadDetails(index) (cached rows); web: sortable/filterable thread table with expandable frames → locals → path to GC root (8 locales); CLI THREADS table (Retained/Shallow/Largest local/State/Daemon/Name), locals per frame with -v, JSON threads/thread_details. Browser (Chrome, /tmp/jblock-browser/check-098.mjs): jdk21/jdk8 top rows jblock-holder WAITING 2.00 MB, jblock-tl-owner 1.06 MB; level3 frame shows <java local> byte[] 2.00 MB; path GC root (thread-object) Thread → <java local> → byte[]; filter 'pool-' → 30 rows; zh headers; no page errors; check-094 regression updated for the new table and passes. Per-thread ThreadLocal retained deferred to feat-100 (ThreadLocal analysis)."
     },
     {
       "id": "feat-099",

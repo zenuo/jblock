@@ -19,6 +19,7 @@ pub mod report;
 pub mod source;
 pub mod summary;
 pub mod symbols;
+pub mod threads;
 #[cfg(test)]
 mod testutil;
 pub mod util;

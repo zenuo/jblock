@@ -9,7 +9,9 @@ export type HeapWorkerRequest =
   | { id: number; type: "analyze"; keepUnreachable: boolean }
   | { id: number; type: "dominators"; parent: number | null; offset: number; limit: number }
   | { id: number; type: "retained"; query: RetainedQuery }
-  | { id: number; type: "path"; index: number };
+  | { id: number; type: "path"; index: number }
+  | { id: number; type: "threads" }
+  | { id: number; type: "threadDetails"; index: number };
 
 /** Long-running phases reported while a request runs. */
 export type HeapPhase = "summary" | "index" | "link" | "dominators";

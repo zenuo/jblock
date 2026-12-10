@@ -139,6 +139,10 @@ pub struct HeapIndex {
     /// Per root record: attached to its thread object (a stack local reached
     /// through the thread, as in Eclipse MAT) instead of being a root itself.
     attached: Vec<bool>,
+    /// One entry per `ROOT_THREAD_OBJECT` (feat-098).
+    thread_roots: Vec<ThreadRoot>,
+    /// Thread object → its stack locals with frame numbers.
+    stack_locals: FastMap<Vec<StackLocal>>,
     /// Pass outcomes (truncation, errors) of the collect pass.
     pub outcome: ScanOutcome,
 }
@@ -199,6 +203,16 @@ impl HeapIndex {
         self.roots.iter().zip(&self.attached).filter(|(_, &a)| !a).map(|(&r, _)| r)
     }
 
+    /// Live threads (`ROOT_THREAD_OBJECT` records), in dump order.
+    pub fn thread_roots(&self) -> &[ThreadRoot] {
+        &self.thread_roots
+    }
+
+    /// Stack locals of a thread object, with the frame that holds them.
+    pub fn stack_locals(&self, thread: ObjIdx) -> &[StackLocal] {
+        self.stack_locals.get(&(thread as u64)).map_or(&[], Vec::as_slice)
+    }
+
     /// Whether `i` is a stack local attached to its thread object.
     pub fn is_thread_local(&self, i: ObjIdx) -> Option<RootKind> {
         self.roots.iter().zip(&self.attached).find(|((o, _), &a)| a && *o == i).map(|((_, k), _)| *k)
@@ -255,7 +269,8 @@ struct Collect {
     class_numbers: FastMap<u32>,
     class_ids: Vec<u64>,
     /// (object id, kind, thread serial)
-    roots: Vec<(u64, RootKind, u32)>,
+    /// (object id, kind, thread serial, extra: frame number / stack trace serial)
+    roots: Vec<(u64, RootKind, u32, u32)>,
     error: Option<IndexError>,
 }
 
@@ -349,7 +364,7 @@ impl Visitor for Collect {
         self.symbols.stack_trace(s, t, f);
     }
     fn gc_root(&mut self, r: &GcRoot) {
-        self.roots.push((r.object_id, r.kind, r.thread_serial));
+        self.roots.push((r.object_id, r.kind, r.thread_serial, r.extra));
     }
     fn class_dump(&mut self, c: &ClassDump<'_>) {
         self.layouts.insert(
@@ -413,6 +428,23 @@ impl ClassFacts {
 }
 
 /// Pass 2: write outbound references into the presized CSR.
+/// A live thread: its object, HPROF thread serial and stack trace serial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThreadRoot {
+    pub object: ObjIdx,
+    pub serial: u32,
+    pub trace_serial: u32,
+}
+
+/// An object held by a thread's stack (Java / JNI local, native stack, thread block).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StackLocal {
+    pub object: ObjIdx,
+    pub kind: RootKind,
+    /// Index into the thread's stack trace (0 = top); `None` if unknown.
+    pub frame: Option<u32>,
+}
+
 /// Root kinds that belong to one thread's stack.
 fn thread_local_kind(k: RootKind) -> bool {
     matches!(k, RootKind::JavaFrame | RootKind::JniLocal | RootKind::NativeStack | RootKind::ThreadBlock)
@@ -428,7 +460,7 @@ struct Link<'a> {
     /// Open object array: (next slot, end).
     array: Option<(usize, usize)>,
     /// Thread object → its stack locals (MAT: thread → local references).
-    thread_locals: &'a FastMap<Vec<u32>>,
+    thread_locals: &'a FastMap<Vec<StackLocal>>,
     /// Class object of each primitive array type (`[I` …), by BasicType.
     prim_class: [u32; 12],
 }
@@ -488,8 +520,8 @@ impl Visitor for Link<'_> {
             }
         }
         if let Some(locals) = self.thread_locals.get(&(src as u64)) {
-            for &l in locals {
-                self.put_idx(&mut at, end, l);
+            for l in locals {
+                self.put_idx(&mut at, end, l.object);
             }
         }
     }
@@ -582,21 +614,25 @@ where
     // Stack locals hang off their thread object (as in Eclipse MAT), so a
     // thread retains what only its stack keeps alive.
     let mut thread_of_serial: crate::util::SerialMap<u32> = Default::default();
-    for &(id, kind, serial) in &col.roots {
+    let mut thread_roots = Vec::new();
+    for &(id, kind, serial, extra) in &col.roots {
         if kind == RootKind::ThreadObject {
             if let Some(t) = ids.index_of(id) {
                 thread_of_serial.insert(serial, t);
+                thread_roots.push(ThreadRoot { object: t, serial, trace_serial: extra });
             }
         }
     }
-    let mut thread_locals: FastMap<Vec<u32>> = FastMap::default();
+    let mut thread_locals: FastMap<Vec<StackLocal>> = FastMap::default();
     let mut roots = Vec::with_capacity(col.roots.len());
     let mut attached = Vec::with_capacity(col.roots.len());
-    for &(id, kind, serial) in &col.roots {
+    for &(id, kind, serial, extra) in &col.roots {
         let Some(o) = ids.index_of(id) else { continue };
         let thread = thread_local_kind(kind).then(|| thread_of_serial.get(&serial).copied()).flatten();
         if let Some(t) = thread {
-            thread_locals.entry(t as u64).or_default().push(o);
+            // Java / JNI locals carry the frame number (index into the stack trace; -1 = unknown).
+            let frame = matches!(kind, RootKind::JavaFrame | RootKind::JniLocal).then_some(extra).filter(|&f| f != u32::MAX);
+            thread_locals.entry(t as u64).or_default().push(StackLocal { object: o, kind, frame });
         }
         roots.push((o, kind));
         attached.push(thread.is_some());
@@ -684,7 +720,6 @@ where
     edges.truncate(write);
     edges.shrink_to_fit();
 
-    drop(thread_locals);
     Ok(HeapIndex {
         ids,
         id_size,
@@ -700,6 +735,8 @@ where
         out_edges: edges,
         roots,
         attached,
+        thread_roots,
+        stack_locals: thread_locals,
         outcome,
     })
 }

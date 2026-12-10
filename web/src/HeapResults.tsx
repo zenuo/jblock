@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
 import { CLI_RELEASES_URL } from "./cliRelease";
 import { formatWall } from "./gcFormat";
-import { heapDominators, heapHistogram, heapPath, heapRetained } from "./heapAnalyzer";
+import { heapDominators, heapHistogram, heapPath, heapRetained, heapThreadDetails, heapThreads } from "./heapAnalyzer";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
 import type {
   HeapAnalysis,
@@ -15,6 +15,8 @@ import type {
   PathStep,
   RetainedPage,
   RetainedSort,
+  ThreadDetails,
+  ThreadRow,
 } from "./heapTypes";
 import { useI18n, type MessageKey } from "./i18n";
 import ReportNav from "./ReportNav";
@@ -649,6 +651,207 @@ function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: H
   );
 }
 
+type ThreadSort = "retained" | "name" | "state" | "max-local";
+
+function stateLabel(s: ThreadRow["state"]): string {
+  return s ? s.replace("-", "_").toUpperCase() : "—";
+}
+
+function ThreadDetailsView({ index, onPath }: { index: number; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const [details, setDetails] = useState<ThreadDetails | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void heapThreadDetails(index).then((d) => {
+      if (!cancelled) setDetails(d);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [index]);
+  if (!details) return <p className="empty">…</p>;
+  const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
+  const local = (l: ThreadDetails["other_locals"][number], i: number) => (
+    <li key={`${l.object.index}-${i}`} className="heap-local" data-testid={`heap-local-${l.object.index}`}>
+      <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
+      <span className="mono heap-class">{objectLabel(l.object)}</span>{" "}
+      <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>{" "}
+      <span className="heap-kind">{formatBytes(l.object.retained_bytes)}</span>{" "}
+      <button type="button" className="btn heap-path-btn" onClick={() => onPath(l.object)}>
+        {t("heap.path.button")}
+      </button>
+    </li>
+  );
+  return (
+    <div className="heap-thread-details" data-testid={`heap-thread-details-${index}`}>
+      {details.frames.length === 0 && <p className="empty">{t("heap.threads.noFrames")}</p>}
+      <ol className="heap-frames mono">
+        {details.frames.map((f) => (
+          <li key={f.depth}>
+            {f.frame ? `at ${f.frame.class_name}.${f.frame.method}(${frameLocation(f.frame, labels)})` : "?"}
+            {f.locals.length > 0 && <ul className="heap-locals">{f.locals.map(local)}</ul>}
+          </li>
+        ))}
+      </ol>
+      {details.other_locals.length > 0 && (
+        <>
+          <p className="heap-note heap-note-top">{t("heap.threads.otherLocals")}</p>
+          <ul className="heap-locals">{details.other_locals.map(local)}</ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Thread overview (feat-098, MAT's Thread Overview); rows expand into frames with locals. */
+function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const [rows, setRows] = useState<ThreadRow[] | null>(null);
+  const [sort, setSort] = useState<ThreadSort>("retained");
+  const [descending, setDescending] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+  useEffect(() => {
+    let cancelled = false;
+    setRows(null);
+    setOpen({});
+    void heapThreads().then((r) => {
+      if (!cancelled) setRows(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysis]);
+  const shown = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    const list = (rows ?? []).filter((r) => !needle || (r.name ?? "").toLowerCase().includes(needle));
+    const key = (r: ThreadRow): number | string =>
+      sort === "retained" ? r.retained_bytes : sort === "max-local" ? r.max_local_retained : sort === "state" ? stateLabel(r.state) : (r.name ?? "");
+    list.sort((a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      const c = ka < kb ? -1 : ka > kb ? 1 : 0;
+      return descending ? -c : c;
+    });
+    return list;
+  }, [rows, sort, descending, filter]);
+  useEffect(() => setOffset(0), [filter, sort, descending]);
+  const header = (label: string, column: ThreadSort, numeric = false) => {
+    const active = sort === column;
+    return (
+      <th className={numeric ? "num" : undefined} aria-sort={active ? (descending ? "descending" : "ascending") : "none"}>
+        <button
+          type="button"
+          className="gc-sort"
+          data-testid={`heap-threads-sort-${column}`}
+          onClick={() => {
+            if (active) setDescending((d) => !d);
+            else {
+              setSort(column);
+              setDescending(column === "retained" || column === "max-local");
+            }
+          }}
+        >
+          {label}
+          {active ? (descending ? " ▾" : " ▴") : ""}
+        </button>
+      </th>
+    );
+  };
+  const page = shown.slice(offset, offset + PAGE_SIZE);
+  return (
+    <>
+      <div className="heap-toolbar">
+        <label className="gc-field">
+          {t("heap.histogram.filter")}
+          <input
+            type="search"
+            className="heap-filter"
+            value={filter}
+            placeholder={t("heap.threads.filterPlaceholder")}
+            data-testid="heap-threads-filter"
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </label>
+        {rows && <span className="gc-hint">{t("heap.threads.summaryLine", { count: formatCount(shown.length) })}</span>}
+      </div>
+      <div className="table-scroll">
+        <table className="heap-table heap-thread-table" data-testid="heap-thread-table">
+          <thead>
+            <tr>
+              {header(t("heap.threads.colName"), "name")}
+              {header(t("heap.threads.colState"), "state")}
+              {header(t("heap.col.retained"), "retained", true)}
+              <th className="num">{t("heap.col.shallow")}</th>
+              {header(t("heap.threads.colMaxLocal"), "max-local", true)}
+              <th className="num">{t("heap.threads.colFrames")}</th>
+              <th>{t("heap.threads.colLoader")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.map((r) => (
+              <Fragment key={r.index}>
+                <tr data-testid={`heap-thread-row-${r.index}`}>
+                  <td className="heap-dom-object">
+                    <button
+                      type="button"
+                      className="heap-expander"
+                      aria-expanded={!!open[r.index]}
+                      aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
+                      data-testid={`heap-thread-expand-${r.index}`}
+                      onClick={() => setOpen((o) => ({ ...o, [r.index]: !o[r.index] }))}
+                    >
+                      {open[r.index] ? "▾" : "▸"}
+                    </button>
+                    <span className="heap-class">{r.name ?? "?"}</span>
+                    {r.daemon && <span className="heap-kind">{t("heap.threads.daemon")}</span>}
+                    {r.serial == null && (
+                      <span className="heap-kind" title={t("heap.threads.noRoot")}>
+                        ⓘ
+                      </span>
+                    )}
+                  </td>
+                  <td className="mono">{stateLabel(r.state)}</td>
+                  <td className="num">{formatBytes(r.retained_bytes)}</td>
+                  <td className="num">{formatBytes(r.shallow_bytes)}</td>
+                  <td className="num">{r.max_local_retained > 0 ? formatBytes(r.max_local_retained) : "—"}</td>
+                  <td className="num">{r.frames}</td>
+                  <td className="mono heap-class">{r.context_loader?.class_name ?? "—"}</td>
+                </tr>
+                {open[r.index] && (
+                  <tr>
+                    <td colSpan={7}>
+                      <ThreadDetailsView index={r.index} onPath={onPath} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {shown.length > PAGE_SIZE && (
+        <div className="heap-pager">
+          <button type="button" className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+            {t("heap.page.prev")}
+          </button>
+          <span className="gc-hint">
+            {t("heap.page.status", {
+              from: formatCount(offset + 1),
+              to: formatCount(Math.min(offset + PAGE_SIZE, shown.length)),
+              total: formatCount(shown.length),
+            })}
+          </span>
+          <button type="button" className="btn" disabled={offset + PAGE_SIZE >= shown.length} onClick={() => setOffset(offset + PAGE_SIZE)}>
+            {t("heap.page.next")}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ThreadItem({ thread, name }: { thread: HeapThread; name?: string }) {
   const { t } = useI18n();
   const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
@@ -739,11 +942,15 @@ export default function HeapResults(props: Props) {
             <h2>
               {t("heap.threads.title")} · {summary.threads.length}
             </h2>
-            <div className="heap-thread-list">
-              {summary.threads.map((th) => (
-                <ThreadItem key={th.serial} thread={th} name={analysis?.thread_names[String(th.serial)]} />
-              ))}
-            </div>
+            {analysis ? (
+              <ThreadTable analysis={analysis} onPath={onPath} />
+            ) : (
+              <div className="heap-thread-list">
+                {summary.threads.map((th) => (
+                  <ThreadItem key={th.serial} thread={th} />
+                ))}
+              </div>
+            )}
           </section>
         </main>
       </div>

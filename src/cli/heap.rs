@@ -15,6 +15,7 @@ use jblock_heap::report::{
     analysis_summary, dominator_page, path_to_root, retained_by_class, AnalysisSummary, ObjectRow, PathStep, RetainedRow,
 };
 use jblock_heap::source::{BlockCache, FileSource, ReadAt};
+use jblock_heap::threads::{thread_details, thread_overview, ThreadDetails, ThreadRow};
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
 use super::{CliExit, CliOptions, OutputFormat, Section, Style};
@@ -78,6 +79,11 @@ pub struct HeapAnalysis {
     pub path: Option<PathResult>,
     /// Thread serial → `Thread.name`.
     pub thread_names: HashMap<u32, String>,
+    /// Thread overview (feat-098), largest retained first.
+    pub threads: Vec<ThreadRow>,
+    /// Frames with their locals for the shown threads (`-v` only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub thread_details: Vec<ThreadDetails>,
 }
 
 #[derive(serde::Serialize)]
@@ -141,7 +147,13 @@ pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts:
             }
         }
     }
-    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names })
+    let threads = thread_overview(&ix, &dt, reborrow(&mut src));
+    let thread_details = if opts.verbose {
+        threads.iter().take(opts.limit.unwrap_or(usize::MAX)).map(|t| thread_details(&ix, &dt, reborrow(&mut src), t.index)).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names, threads, thread_details })
 }
 
 /// Heap sections shown when the user did not pass `--section`.
@@ -305,6 +317,77 @@ fn object_label(r: &ObjectRow) -> String {
     }
 }
 
+/// MAT's names for stack roots: `<java local>`, `<jni local>`, …
+fn local_kind(k: jblock_heap::hprof::RootKind) -> &'static str {
+    use jblock_heap::hprof::RootKind::*;
+    match k {
+        JavaFrame => "java local",
+        JniLocal => "jni local",
+        NativeStack => "native stack",
+        ThreadBlock => "thread block",
+        _ => "root",
+    }
+}
+
+fn frame_location(f: &jblock_heap::symbols::FrameInfo) -> String {
+    match (&f.source_file, f.line) {
+        (_, -3) => "Native Method".to_string(),
+        (Some(file), line) if line > 0 => format!("{file}:{line}"),
+        (Some(file), _) => file.clone(),
+        (None, _) => "Unknown Source".to_string(),
+    }
+}
+
+/// Thread overview (MAT's Thread Overview); `-v` adds frames with their locals.
+fn render_thread_overview(o: &mut String, a: &HeapAnalysis, opts: &CliOptions, style: &Style) {
+    let shown = opts.limit.unwrap_or(20).min(a.threads.len());
+    *o += &format!(
+        "\n{}  {} by retained size, top {shown}{}\n",
+        style.bold("THREADS"),
+        a.threads.len(),
+        if opts.verbose { "" } else { "  (-v: frames with their local variables)" }
+    );
+    *o += &format!("  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  Name\n", "Retained", "Shallow", "Largest local", "State", "Daemon");
+    for t in &a.threads[..shown] {
+        let state = t.state.map_or("—".to_string(), |s| kebab(&s).replace('-', "_").to_uppercase());
+        let name = t.name.clone().unwrap_or_else(|| "?".into());
+        let root = if t.serial.is_none() { "  (no thread root)" } else { "" };
+        *o += &format!(
+            "  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  {name}  0x{:x}{root}\n",
+            fmt_bytes(t.retained_bytes),
+            fmt_bytes(t.shallow_bytes),
+            if t.max_local_retained > 0 { fmt_bytes(t.max_local_retained) } else { "—".into() },
+            state,
+            match t.daemon {
+                Some(true) => "daemon",
+                Some(false) => "",
+                None => "?",
+            },
+            t.object_id
+        );
+    }
+    for d in &a.thread_details {
+        *o += &format!("\n  {}  0x{:x}\n", d.thread.name.as_deref().unwrap_or("?"), d.thread.object_id);
+        for f in &d.frames {
+            if let Some(fr) = &f.frame {
+                *o += &format!("      at {}.{}({})\n", fr.class_name, fr.method, frame_location(fr));
+            }
+            for l in &f.locals {
+                *o += &format!(
+                    "          <{}> {}  0x{:x}  retained {}\n",
+                    local_kind(l.kind),
+                    object_label(&l.object),
+                    l.object.object_id,
+                    fmt_bytes(l.object.retained_bytes)
+                );
+            }
+        }
+        for l in &d.other_locals {
+            *o += &format!("      <{}> {}  0x{:x}  retained {}\n", local_kind(l.kind), object_label(&l.object), l.object.object_id, fmt_bytes(l.object.retained_bytes));
+        }
+    }
+}
+
 fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style: &Style) {
     let s = &a.summary;
     if sections.contains(&Section::Retained) && !a.retained.is_empty() {
@@ -451,7 +534,9 @@ pub fn render_heap_text(
         }
     }
 
-    if sections.contains(&Section::Threads) && !s.threads.is_empty() {
+    if let (true, Some(a)) = (sections.contains(&Section::Threads), analysis) {
+        render_thread_overview(&mut o, a, opts, style);
+    } else if sections.contains(&Section::Threads) && !s.threads.is_empty() {
         let shown = opts.limit.unwrap_or(usize::MAX).min(s.threads.len());
         o += &format!("\n{}  {}{}\n", style.bold("THREADS"), s.threads.len(), if opts.verbose { "" } else { "  (top 5 frames each; -v for all)" });
         for t in &s.threads[..shown] {

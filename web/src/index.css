@@ -3098,3 +3098,19 @@ th {
 .heap-via {
   color: var(--accent);
 }
+
+/* Thread overview (feat-098) */
+.heap-thread-details {
+  padding: 0.25rem 0 0.5rem 1.6rem;
+}
+
+.heap-locals {
+  list-style: none;
+  margin: 0.1rem 0 0.35rem;
+  padding-left: 1.4rem;
+  font-family: inherit;
+}
+
+.heap-local {
+  font-size: 0.8rem;
+}

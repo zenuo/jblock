@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-10T09:16:01.073Z",
+  "generated_at": "2026-12-10T09:25:15.064Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 100,
     "pass": 100,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 242,
+    "cargo_passed": 246,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3257,13 +3257,38 @@
     {
       "id": "feat-098",
       "name": "Thread overview and stack-frame locals (MAT Thread Overview / Details)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:thread_state_follows_jvmti_bits",
           "ok": true,
-          "detail": "skipped (status=planned); 4 acceptance criteria recorded"
+          "detail": "passed as threads::tests::thread_state_follows_jvmti_bits"
+        },
+        {
+          "name": "cargo:threads_match_eclipse_mat_overview",
+          "ok": true,
+          "detail": "passed as threads::tests::threads_match_eclipse_mat_overview"
+        },
+        {
+          "name": "cargo:thread_details_attribute_locals_to_frames",
+          "ok": true,
+          "detail": "passed as threads::tests::thread_details_attribute_locals_to_frames"
+        },
+        {
+          "name": "cargo:cli_heap_thread_overview_and_locals",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_thread_overview_and_locals"
+        },
+        {
+          "name": "static:heap crate thread overview / details, wasm bindings, CLI THREADS table with locals",
+          "ok": true,
+          "detail": "heap crate thread overview / details, wasm bindings, CLI THREADS table with locals"
+        },
+        {
+          "name": "static:web: sortable / filterable thread table, expandable frames with locals, 8-locale strings",
+          "ok": true,
+          "detail": "web: sortable / filterable thread table, expandable frames with locals, 8-locale strings"
         }
       ]
     },

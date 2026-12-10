@@ -31,6 +31,7 @@ use crate::report::{
     RetainedRow,
 };
 use crate::source::{BlockCache, ReadAt};
+use crate::threads::{thread_details, thread_overview, ThreadRow};
 use crate::summary::{query_histogram, HeapSummary, HistogramQuery, SummaryBuilder, SummaryOptions};
 
 /// Sequential read size (S2, feat-087: 16 MiB with FileReaderSync).
@@ -126,6 +127,7 @@ pub struct HeapSession {
     index: Option<HeapIndex>,
     tree: Option<DominatorTree>,
     retained: Option<Vec<RetainedRow>>,
+    threads: Option<Vec<ThreadRow>>,
     reader: Option<Box<dyn ReadAt>>,
 }
 
@@ -185,6 +187,7 @@ impl HeapSession {
             index: None,
             tree: None,
             retained: None,
+            threads: None,
             reader: None,
         })
     }
@@ -253,6 +256,7 @@ impl HeapSession {
         self.source.phase("dominators");
         self.tree = None;
         self.retained = None;
+        self.threads = None;
         let ix = self.index.as_ref().expect("built above");
         let dt = compute_dominators(ix, AnalysisOptions { keep_unreachable }).map_err(js_err)?;
         let summary = analysis_summary(ix, &dt);
@@ -296,6 +300,31 @@ impl HeapSession {
             self.retained = Some(rows);
         }
         to_js(&query_retained(self.retained.as_ref().expect("filled above"), &q))
+    }
+
+    /// Thread overview (feat-098): every thread with name, state, sizes, largest retained first.
+    pub fn threads(&mut self) -> Result<JsValue, JsValue> {
+        self.analyzed()?;
+        if self.threads.is_none() {
+            let _ = self.reader();
+            let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
+            let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
+            self.threads = Some(thread_overview(ix, dt, reader));
+        }
+        to_js(self.threads.as_ref().expect("filled above"))
+    }
+
+    /// Stack frames of one thread with the local variables each frame holds.
+    #[wasm_bindgen(js_name = threadDetails)]
+    pub fn thread_details(&mut self, index: u32) -> Result<JsValue, JsValue> {
+        self.analyzed()?;
+        let _ = self.reader();
+        let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
+        if index >= ix.len() {
+            return Err(JsValue::from_str("no such object"));
+        }
+        let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
+        to_js(&thread_details(ix, dt, reader, index))
     }
 
     /// Shortest path from a GC root to object `index` (root first); `null` if unreachable.

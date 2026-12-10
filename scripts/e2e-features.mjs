@@ -2115,6 +2115,31 @@ FEATURE_CHECKS["feat-097"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-098"] = {
+  cargo: [
+    "thread_state_follows_jvmti_bits",
+    "threads_match_eclipse_mat_overview",
+    "thread_details_attribute_locals_to_frames",
+    "cli_heap_thread_overview_and_locals",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/threads.rs", ["pub fn thread_overview(", "pub fn thread_details(", "max_local_retained"]) &&
+        containsAll("crates/jblock-heap/src/wasm.rs", ["pub fn threads(", "js_name = threadDetails"]) &&
+        containsAll("src/cli/heap.rs", ["fn render_thread_overview(", "fn local_kind("]),
+      detail: "heap crate thread overview / details, wasm bindings, CLI THREADS table with locals",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-thread-table"', "heap-thread-details-", 'data-testid="heap-threads-filter"']) &&
+        containsAll("web/src/heapAnalyzer.ts", ["heapThreads(", "heapThreadDetails("]) &&
+        contains("web/src/i18n/heapMessages.ts", '"heap.local.java-frame"'),
+      detail: "web: sortable / filterable thread table, expandable frames with locals, 8-locale strings",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

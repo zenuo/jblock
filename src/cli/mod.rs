@@ -579,7 +579,10 @@ mod tests {
         assert!(out.contains("long[]") && out.contains("HeapWorkload$Node"), "{out}");
         assert!(out.contains("LARGEST ARRAYS  top 10"), "{out}");
         assert!(out.contains("       100,000      781 KB  long[]"), "{out}");
-        assert!(out.contains("THREADS  11") && out.contains("at HeapWorkload.main(HeapWorkload.java:"), "{out}");
+        // Thread overview (feat-098): table by retained size; -v adds frames with locals.
+        assert!(out.contains("THREADS  ") && out.contains(" by retained size") && out.contains("  main  0x"), "{out}");
+        let (_, verbose, _) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Threads], verbose: true, limit: Some(30), ..CliOptions::default() });
+        assert!(verbose.contains("at HeapWorkload.main(HeapWorkload.java:") && verbose.contains("<java local> "), "{verbose}");
         // Section and limit flags.
         let (_, out, _) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Histogram], limit: Some(3), ..CliOptions::default() });
         assert!(out.contains("top 3 of 261") && !out.contains("SUMMARY") && !out.contains("THREADS"), "{out}");
@@ -691,6 +694,24 @@ mod tests {
         // HotSpot -gz: index via a second inflate pass, names via the gzip block table.
         let (code, out, err) = run_files(&["heap/jdk21-hotspot-gz.hprof.gz"], CliOptions { sections: vec![Section::Threads, Section::Dominators], color: ColorMode::Never, ..CliOptions::default() });
         assert_eq!(code, CliExit::Ok, "{err}");
-        assert!(out.contains("\"main\" · serial 1") && out.contains("class HeapWorkload"), "{out}");
+        assert!(out.contains("  main  0x") && out.contains("class HeapWorkload"), "{out}");
+    }
+
+    #[test]
+    fn cli_heap_thread_overview_and_locals() {
+        let path = hprof_temp("jdk21-threads", None);
+        let (code, out, err) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Threads], limit: Some(3), verbose: true, ..CliOptions::default() });
+        assert_eq!(code, CliExit::Ok, "{err}");
+        let first = out.lines().find(|l| l.contains("jblock-holder  0x")).unwrap();
+        assert!(first.contains("2.0 MB") && first.contains("WAITING") && first.contains("daemon"), "{first}");
+        // The 2 MiB byte[] sits under the level3() frame, as in MAT's report.
+        let level3 = out.find("at ThreadLeakWorkload$Holder.level3(ThreadLeakWorkload.java:78)").unwrap();
+        assert!(out[level3..].lines().nth(1).unwrap().contains("<java local> byte[]  0x"), "{out}");
+        let (_, json, _) = run_paths(vec![path.clone()], CliOptions { output: OutputFormat::Json, sections: vec![Section::Threads], ..CliOptions::default() });
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let threads = v["analysis"]["threads"].as_array().unwrap();
+        assert_eq!(threads.len(), 55);
+        assert!(threads.iter().any(|t| t["name"] == "jblock-finished" && t["state"] == "terminated" && t["serial"].is_null()));
+        std::fs::remove_file(path).unwrap();
     }
 }

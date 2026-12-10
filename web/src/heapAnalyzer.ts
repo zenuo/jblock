@@ -18,6 +18,8 @@ import type {
   PathStep,
   RetainedPage,
   RetainedQuery,
+  ThreadDetails,
+  ThreadRow,
 } from "./heapTypes";
 
 export type { HeapPhase } from "./heapProtocol";
@@ -149,6 +151,16 @@ export async function heapRetained(query: RetainedQuery): Promise<RetainedPage> 
 /** Shortest path from a GC root to an object; `null` if no root reaches it. */
 export async function heapPath(index: number): Promise<PathStep[] | null> {
   return (await call({ type: "path", index })) as PathStep[] | null;
+}
+
+/** Thread overview after the analysis, largest retained first (feat-098). */
+export async function heapThreads(): Promise<ThreadRow[]> {
+  return (await call({ type: "threads" })) as ThreadRow[];
+}
+
+/** One thread's stack frames with the local variables they hold. */
+export async function heapThreadDetails(index: number): Promise<ThreadDetails> {
+  return (await call({ type: "threadDetails", index })) as ThreadDetails;
 }
 
 /** Stop any running analysis and free the worker's memory. */

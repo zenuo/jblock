@@ -216,7 +216,8 @@ pub fn path_to_root(
     for (k, &o) in path.iter().enumerate() {
         let via = if k == 0 { None } else { again(&mut src).and_then(|s| reference_name(ix, s, path[k - 1], o)) };
         let root_kinds = if k == 0 {
-            let mut kinds: Vec<RootKind> = ix.roots().iter().filter(|(r, _)| *r == o).map(|&(_, kind)| kind).collect();
+            // Only real roots: stack locals attached to their thread are references, not roots.
+            let mut kinds: Vec<RootKind> = ix.dominator_roots().filter(|(r, _)| *r == o).map(|(_, kind)| kind).collect();
             kinds.sort();
             kinds.dedup();
             kinds

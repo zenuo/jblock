@@ -208,3 +208,49 @@ export interface HistogramPage {
   shallow_bytes: number;
   rows: HistogramRow[];
 }
+
+/** feat-098: thread overview and stack frames with locals. */
+export type ThreadState = "new" | "runnable" | "blocked" | "waiting" | "timed-waiting" | "terminated";
+
+export interface ObjectRef {
+  index: number;
+  object_id: number;
+  class_name: string;
+}
+
+export interface ThreadRow {
+  index: number;
+  object_id: number;
+  /** null: Thread object without a thread root (terminated / not started). */
+  serial: number | null;
+  class_name: string;
+  name: string | null;
+  state: ThreadState | null;
+  state_value: number | null;
+  daemon: boolean | null;
+  priority: number | null;
+  context_loader: ObjectRef | null;
+  shallow_bytes: number;
+  retained_bytes: number;
+  frames: number;
+  locals: number;
+  max_local_retained: number;
+}
+
+export interface LocalRow {
+  kind: RootKind;
+  object: ObjectRow;
+}
+
+export interface FrameLocals {
+  depth: number;
+  frame: FrameInfo | null;
+  locals: LocalRow[];
+  retained_bytes: number;
+}
+
+export interface ThreadDetails {
+  thread: ThreadRow;
+  frames: FrameLocals[];
+  other_locals: LocalRow[];
+}
