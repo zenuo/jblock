@@ -12,6 +12,10 @@
 #         jdk21-hotspot-gz.hprof.gz GC.heap_dump -gz=1 (HotSpot's own gzip layout, S3)
 #         jdk8-live.hprof.gz / jdk8-live.histo.txt   (needs a JDK 8, see JAVA8_HOME)
 #
+#   ./scripts/capture-heap-dumps.sh threads
+#       Thread / leak-suspect shapes (feat-097, ThreadLeakWorkload.java) into
+#       tests/fixtures/heap/jdk21-threads.* and jdk8-threads.* (live dump + histogram).
+#
 #   ./scripts/capture-heap-dumps.sh corpus [MB ...]     (default: 100 512 2048)
 #       MB is the leak scale (jblock.scaleMB); dumps come out ~2x larger:
 #       100 ≈ 0.2 GB / 3.8 M objects, 512 ≈ 0.7 GB / 13 M, 2048 ≈ 2.6 GB / 49 M. Uncompressed, written to $JBLOCK_HEAP_CORPUS
@@ -37,13 +41,16 @@ JAVA21="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 JAVAC21="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 JCMD21="${JAVA_HOME:+$JAVA_HOME/bin/}jcmd"
 
-"$JAVAC21" -source 8 -target 8 -d "$WORK" "$ROOT/scripts/heap-capture/HeapWorkload.java" 2>/dev/null
+"$JAVAC21" -source 8 -target 8 -d "$WORK" "$ROOT/scripts/heap-capture/HeapWorkload.java" \
+  "$ROOT/scripts/heap-capture/ThreadLeakWorkload.java" 2>/dev/null
+# Main class started by start_workload (the threads mode switches it).
+WORKLOAD=HeapWorkload
 
 # start_workload <java> <jvm flags...> — sets PID once the workload printed READY.
 start_workload() {
   local java="$1"
   shift
-  "$java" "$@" -cp "$WORK" HeapWorkload >"$WORK/out.txt" 2>&1 &
+  "$java" "$@" -cp "$WORK" "$WORKLOAD" >"$WORK/out.txt" 2>&1 &
   PID=$!
   for _ in $(seq 600); do
     grep -q READY "$WORK/out.txt" 2>/dev/null && return 0
@@ -104,6 +111,26 @@ case "$mode" in
     else
       echo "skip jdk8: set JAVA8_HOME" >&2
     fi
+    ;;
+  threads)
+    mkdir -p "$FIXTURES"
+    WORKLOAD=ThreadLeakWorkload
+    java8_home="${JAVA8_HOME:-$(mise where java@temurin-8 2>/dev/null || true)}"
+    for spec in "jdk21|$JAVA21|$JCMD21" "jdk8|${java8_home:+$java8_home/bin/java}|${java8_home:+$java8_home/bin/jcmd}"; do
+      IFS='|' read -r tag java jcmd <<<"$spec"
+      if [[ -z "$java" ]]; then
+        echo "skip $tag: set JAVA8_HOME" >&2
+        continue
+      fi
+      echo "== $tag-threads"
+      start_workload "$java" -Xmx96m -XX:+UseSerialGC
+      "$jcmd" "$PID" GC.heap_dump "$WORK/$tag-threads.hprof" >/dev/null
+      "$jcmd" "$PID" GC.class_histogram >"$FIXTURES/$tag-threads.histo.txt"
+      stop_workload
+      sed -i '1{/^[0-9]*:$/d}' "$FIXTURES/$tag-threads.histo.txt"
+      gzip -9 -n -c "$WORK/$tag-threads.hprof" >"$FIXTURES/$tag-threads.hprof.gz"
+      report "$FIXTURES/$tag-threads.hprof.gz"
+    done
     ;;
   corpus)
     shift

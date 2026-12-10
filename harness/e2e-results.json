@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T09:11:56.270Z",
+  "generated_at": "2026-12-10T09:16:01.073Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 100,
@@ -3239,13 +3239,18 @@
     {
       "id": "feat-097",
       "name": "Thread / leak scenarios: capture + fixtures + MAT expectations",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "static:thread / leak fixtures for JDK 21 and 8, each < 2 MB",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "thread / leak fixtures for JDK 21 and 8, each < 2 MB"
+        },
+        {
+          "name": "static:MAT Leak Suspects (3 suspects incl. the jblock-holder thread) and thread overview expectations",
+          "ok": true,
+          "detail": "MAT Leak Suspects (3 suspects incl. the jblock-holder thread) and thread overview expectations"
         }
       ]
     },

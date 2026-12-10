@@ -1,0 +1,51 @@
+{
+  "tool": "Eclipse MAT 1.17 Leak Suspects",
+  "suspects": [
+    {
+      "description": "The class ThreadLeakWorkload , loaded by sun.misc.Launcher$AppClassLoader @ 0xfc7bb4b0 , occupies 4,725,688 (41.87%) bytes. The top consumers of its minimum retained heap are byte[] (20,000 instances totaling 4,160,000), ThreadLeakWorkload$Item (20,000 instances totaling 480,000), and java.lang.Object[] (4 instances totaling 84,536). The memory is accumulated in one instance of java.lang.Object[] , loaded by <system class loader> , which occupies 4,724,336 (41.86%) bytes.",
+      "kind": "object",
+      "subject": "class ThreadLeakWorkload",
+      "loader": "sun.misc.Launcher$AppClassLoader @ 0xfc7bb4b0",
+      "retained": 4725688,
+      "share": 41.87,
+      "accumulation": {
+        "class": "java.lang.Object[]",
+        "retained": 4724336,
+        "address": "0xfc9f6650"
+      },
+      "number": 1
+    },
+    {
+      "description": "34 instances of java.lang.Thread , loaded by <system class loader> occupy 4,078,064 (36.14%) bytes. The top consumers of their minimum retained heap are byte[] (40 instances totaling 4,063,888), java.lang.Thread (34 instances totaling 4,080), and java.lang.ThreadLocal$ThreadLocalMap$Entry[] (32 instances totaling 2,560).",
+      "kind": "class",
+      "subject": "java.lang.Thread",
+      "count": 34,
+      "loader": "<system class loader>",
+      "retained": 4078064,
+      "share": 36.14,
+      "number": 2
+    },
+    {
+      "description": "The thread java.lang.Thread @ 0xfc7d7dd0 jblock-holder keeps local variables with total size 2,097,384 (18.58%) bytes. The top consumers of its minimum retained heap are byte[] (1 instance totaling 2,097,168), java.lang.Thread (1 instance totaling 120), and java.security.AccessControlContext (1 instance totaling 40). The memory is accumulated in one instance of byte[] , loaded by <system class loader> , which occupies 2,097,168 (18.58%) bytes. Significant stack frames and local variables ThreadLeakWorkload$Holder.level3()V (ThreadLeakWorkload.java:78) byte[2097152] @ 0xfc7d7f78 ................................................................................................................................................................................................................................................................... retains 2,097,168 (18.58%) bytes The stacktrace of this Thread is available. See stacktrace . See stacktrace with involved local variables .",
+      "kind": "thread",
+      "subject": "java.lang.Thread @ 0xfc7d7dd0",
+      "thread": "jblock-holder",
+      "retained": 2097384,
+      "share": 18.58,
+      "accumulation": {
+        "class": "byte[]",
+        "retained": 2097168,
+        "address": "0xfc7d7f78"
+      },
+      "address": "0xfc7d7dd0",
+      "frames": [
+        {
+          "frame": "ThreadLeakWorkload$Holder.level3()V (ThreadLeakWorkload.java:78)",
+          "local": "0xfc7d7f78",
+          "retained": 2097168
+        }
+      ],
+      "number": 3
+    }
+  ]
+}

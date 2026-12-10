@@ -2093,6 +2093,28 @@ FEATURE_CHECKS["feat-096"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-097"] = {
+  cargo: [],
+  static: [
+    () => {
+      const files = ["jdk21-threads.hprof.gz", "jdk8-threads.hprof.gz"];
+      const bad = files.filter((n) => !fileNonEmpty(`tests/fixtures/heap/${n}`, 100_000) || statSync(path.join(ROOT, `tests/fixtures/heap/${n}`)).size >= 2 * 1024 * 1024);
+      return { ok: bad.length === 0, detail: bad.length ? `missing or ≥ 2 MB: ${bad.join(", ")}` : "thread / leak fixtures for JDK 21 and 8, each < 2 MB" };
+    },
+    () => {
+      const ok = ["jdk21", "jdk8"].every((v) => {
+        const j = JSON.parse(readText(`tests/fixtures/heap/${v}-threads.mat-suspects.json`));
+        return j.suspects.length === 3 && j.suspects.some((s) => s.kind === "thread" && s.thread === "jblock-holder") &&
+          contains(`tests/fixtures/heap/${v}-threads.mat-threads.csv`, "jblock-tl-owner");
+      });
+      return {
+        ok: ok && containsAll("scripts/capture-heap-dumps.sh", ["threads)", "ThreadLeakWorkload"]) && contains("scripts/mat-suspects.py", "Leak Suspects"),
+        detail: "MAT Leak Suspects (3 suspects incl. the jblock-holder thread) and thread overview expectations",
+      };
+    },
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

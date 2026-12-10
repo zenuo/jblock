@@ -1290,13 +1290,13 @@
       "dependencies": [
         "feat-083"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Capture script mode produces the thread fixtures for JDK 21 and 8; existing fixtures unchanged",
         "Fixture README documents the scenario counts tests may assert",
         "MAT Leak Suspects and thread overview expectations committed in a form cargo tests can read"
       ],
-      "evidence": ""
+      "evidence": "scripts/heap-capture/ThreadLeakWorkload.java (Java 8 source level) + capture-heap-dumps.sh threads mode → tests/fixtures/heap/jdk21-threads.hprof.gz (1.38 MB) and jdk8-threads.hprof.gz (0.63 MB) with class histograms; existing fixtures unchanged. Shapes: jblock-holder frame level3() holding byte[2 MiB] (kept live after the wait), jblock-tl-owner with 3 live ThreadLocal values (256 KiB) + 5 stale entries (histogram: 4 live ThreadLocal objects), 30 never-shut-down pools (10 kept, 20 orphaned) each worker holding a 96 KiB ThreadLocal value, 3 dropped Timers, a terminated but referenced Thread, ACCUMULATOR of 20,000 Items. Eclipse MAT 1.17 expectations committed: thread_overview CSV and Leak Suspects parsed by scripts/mat-suspects.py (3 suspects on both JDKs: class ThreadLeakWorkload ≈40% accumulated in the ArrayList's Object[], 47 / 34 java.lang.Thread instances ≈35%, thread jblock-holder ≈18% with frame level3() and its byte[]). Early check: jblock's thread retained sizes already equal MAT's for 41/41 threads (JDK 8) and 53/55 (JDK 21; the 2 are the JDK 15+ layout cases)."
     },
     {
       "id": "feat-098",

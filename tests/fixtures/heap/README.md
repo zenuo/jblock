@@ -16,6 +16,33 @@ tests decompress them in memory.
 | `*.counts.json` | `scripts/hprof-ref.py` | Independent reference counts (records, objects, reference edges) |
 | `jdk21-live.mat.csv.gz`, `jdk8-live.mat.csv.gz` | Eclipse MAT 1.17 OQL export | Per-object address, shallow and retained size; `dominators_match_eclipse_mat` compares jblock against them (see `scripts/compare-with-mat.py`) |
 
+## Thread / leak-suspect fixtures (feat-097)
+
+`./scripts/capture-heap-dumps.sh threads` runs `scripts/heap-capture/ThreadLeakWorkload.java`
+(`-Xmx96m -XX:+UseSerialGC`) on Temurin 21 and 8u512 and writes:
+
+| File | Notes |
+| --- | --- |
+| `jdk21-threads.hprof.gz`, `jdk8-threads.hprof.gz` | Live dumps (`jcmd GC.heap_dump`), gzip -9n |
+| `jdk21-threads.histo.txt`, `jdk8-threads.histo.txt` | `GC.class_histogram` right after the dump |
+| `*-threads.mat-threads.csv` | Eclipse MAT 1.17 `thread_overview` query (CSV): name, shallow, retained, context class loader, daemon, priority, state |
+| `*-threads.mat-suspects.json` | Eclipse MAT 1.17 Leak Suspects report, parsed by `scripts/mat-suspects.py` |
+
+Shapes:
+
+| Shape | Details |
+| --- | --- |
+| `jblock-holder` | Thread whose frame `ThreadLeakWorkload$Holder.level3()` holds a `byte[2097152]` local |
+| `jblock-tl-owner` | 3 live ThreadLocal values of 256 KiB and 5 stale entries (keys collected) with 64 KiB values |
+| `pool-N-thread-1` | 30 single-thread `ThreadPoolExecutor`s never shut down; pools 1, 4, 7, … (every third) are kept in `POOLS`, the other 20 are orphaned; each worker holds a 96 KiB value of `POOL_LOCAL` |
+| `jblock-timer-0..2` | Dropped `Timer`s (daemon threads) |
+| `jblock-finished` | Terminated `Thread` still referenced from `FINISHED` |
+| `ACCUMULATOR` | Static `ArrayList` of 20,000 `Item` (each with `byte[192]`) |
+
+MAT's suspects (both JDKs): the `ThreadLeakWorkload` class (≈40%, accumulated in the
+`ArrayList`'s `Object[]`), the `java.lang.Thread` group (≈35%), and the thread
+`jblock-holder` (≈18%, local `byte[]` in `level3()`).
+
 ## Workload shape (exact counts tests may assert)
 
 | Class | Instances | Reachable from |
