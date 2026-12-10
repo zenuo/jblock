@@ -18,6 +18,7 @@ import type {
   PathStep,
   RetainedPage,
   RetainedQuery,
+  SuspectsReport,
   ThreadDetails,
   ThreadRow,
 } from "./heapTypes";
@@ -161,6 +162,11 @@ export async function heapThreads(): Promise<ThreadRow[]> {
 /** One thread's stack frames with the local variables they hold. */
 export async function heapThreadDetails(index: number): Promise<ThreadDetails> {
   return (await call({ type: "threadDetails", index })) as ThreadDetails;
+}
+
+/** Leak Suspects after the analysis (feat-099); `thresholdPercent` is MAT's `p`. */
+export async function heapSuspects(thresholdPercent: number): Promise<SuspectsReport> {
+  return (await call({ type: "suspects", thresholdPercent })) as SuspectsReport;
 }
 
 /** Stop any running analysis and free the worker's memory. */

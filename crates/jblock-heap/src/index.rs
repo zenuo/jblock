@@ -172,6 +172,22 @@ impl HeapIndex {
         (PRIM_CLASS..NONE).contains(&c).then(|| BasicType::from_u8((c - PRIM_CLASS) as u8)).flatten()
     }
 
+    /// Grouping key for "same class": the class object's index, a marker per
+    /// primitive array type, or [`NONE`] for class objects (all `java.lang.Class`).
+    pub fn class_key(&self, i: ObjIdx) -> u32 {
+        self.class_of[i as usize]
+    }
+
+    /// Class loader of the object's class (of the class itself for class
+    /// objects); `None` for the bootstrap loader and primitive arrays.
+    pub fn loader_of(&self, i: ObjIdx) -> Option<ObjIdx> {
+        let class_id = match self.kind(i) {
+            ObjKind::Class => self.ids.id_of(i),
+            _ => self.ids.id_of(self.class_of(i)?),
+        };
+        self.layouts.get(&class_id).map(|l| l.loader_id).filter(|&l| l != 0).and_then(|l| self.ids.index_of(l))
+    }
+
     /// Estimated shallow size in bytes (see [`SizeModel`]).
     pub fn shallow(&self, i: ObjIdx) -> u64 {
         self.shallow8[i as usize] as u64 * 8

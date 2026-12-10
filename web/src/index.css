@@ -3114,3 +3114,71 @@ th {
 .heap-local {
   font-size: 0.8rem;
 }
+
+/* Leak suspects (feat-099) */
+.heap-suspects-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.heap-suspects-threshold {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.heap-suspects-threshold input {
+  width: 4rem;
+  font: inherit;
+}
+
+.heap-suspect {
+  border-left: 3px solid #c0392b;
+  padding: 0.35rem 0 0.35rem 0.9rem;
+  margin: 0 0 var(--space-3);
+}
+
+.heap-suspect h3 {
+  margin: 0 0 0.3rem;
+  font-size: 1rem;
+}
+
+.heap-suspect-kind {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: middle;
+  background: #fbe9e7;
+  color: #a33a2a;
+}
+
+.heap-suspect-kind.is-class {
+  background: #fff3e0;
+  color: #8a4b00;
+}
+
+.heap-suspect-kind.is-thread {
+  background: #ede7f6;
+  color: #5e35b1;
+}
+
+.heap-suspect-text,
+.heap-suspect-consumers {
+  margin: 0 0 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.heap-suspect-consumers {
+  font-size: 0.85rem;
+}
+
+.heap-suspect-members summary,
+.heap-suspect-path summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--accent);
+}

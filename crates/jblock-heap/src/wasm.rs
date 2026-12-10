@@ -31,6 +31,7 @@ use crate::report::{
     RetainedRow,
 };
 use crate::source::{BlockCache, ReadAt};
+use crate::suspects::leak_suspects;
 use crate::threads::{thread_details, thread_overview, ThreadRow};
 use crate::summary::{query_histogram, HeapSummary, HistogramQuery, SummaryBuilder, SummaryOptions};
 
@@ -300,6 +301,16 @@ impl HeapSession {
             self.retained = Some(rows);
         }
         to_js(&query_retained(self.retained.as_ref().expect("filled above"), &q))
+    }
+
+    /// Leak Suspects (feat-099); `threshold_percent` defaults to 10.
+    pub fn suspects(&mut self, threshold_percent: Option<u32>) -> Result<JsValue, JsValue> {
+        self.analyzed()?;
+        let _ = self.reader();
+        let (ix, dt) = (self.index.as_ref().expect("checked"), self.tree.as_ref().expect("checked"));
+        let reader = self.reader.as_mut().map(|b| &mut **b as &mut dyn ReadAt);
+        let p = threshold_percent.unwrap_or(crate::suspects::DEFAULT_THRESHOLD_PERCENT);
+        to_js(&leak_suspects(ix, dt, reader, p))
     }
 
     /// Thread overview (feat-098): every thread with name, state, sizes, largest retained first.

@@ -21,6 +21,7 @@ export type ReportSectionId =
   | "gc-diagnostics"
   // Heap dump report (feat-090+)
   | "heap-overview"
+  | "heap-suspects"
   | "heap-histogram"
   | "heap-retained"
   | "heap-dominators"
@@ -54,6 +55,7 @@ export const NAV_LABEL_KEYS: Record<ReportSectionId, MessageKey> = {
   "gc-events": "gc.nav.events",
   "gc-diagnostics": "gc.nav.diagnostics",
   "heap-overview": "heap.nav.overview",
+  "heap-suspects": "heap.nav.suspects",
   "heap-histogram": "heap.nav.histogram",
   "heap-retained": "heap.nav.retained",
   "heap-dominators": "heap.nav.dominators",
@@ -114,7 +116,9 @@ export function storeNavCollapsed(collapsed: boolean): void {
 
 /** Sections of the heap dump report, in page order; dominator views need the analysis. */
 export function heapReportSections(opts: { analyzed: boolean }): ReportSection[] {
-  const items: ReportSection[] = [{ id: "heap-overview" }, { id: "heap-histogram" }];
+  const items: ReportSection[] = [{ id: "heap-overview" }];
+  if (opts.analyzed) items.push({ id: "heap-suspects" });
+  items.push({ id: "heap-histogram" });
   if (opts.analyzed) items.push({ id: "heap-retained" }, { id: "heap-dominators" }, { id: "heap-path" });
   items.push({ id: "heap-arrays" }, { id: "heap-roots" }, { id: "heap-threads" });
   return items;

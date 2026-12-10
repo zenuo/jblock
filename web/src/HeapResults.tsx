@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
 import { CLI_RELEASES_URL } from "./cliRelease";
 import { formatWall } from "./gcFormat";
-import { heapDominators, heapHistogram, heapPath, heapRetained, heapThreadDetails, heapThreads } from "./heapAnalyzer";
+import { heapDominators, heapHistogram, heapPath, heapRetained, heapSuspects, heapThreadDetails, heapThreads } from "./heapAnalyzer";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
 import type {
   HeapAnalysis,
@@ -10,11 +10,14 @@ import type {
   HeapThread,
   HistogramPage,
   HistogramSort,
+  LeakSuspect,
   ObjectPage,
+  ObjectRef,
   ObjectRow,
   PathStep,
   RetainedPage,
   RetainedSort,
+  SuspectsReport,
   ThreadDetails,
   ThreadRow,
 } from "./heapTypes";
@@ -605,6 +608,27 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
   );
 }
 
+/** A path from a GC root, one indented line per reference. */
+function PathSteps({ steps, testId }: { steps: PathStep[]; testId?: string }) {
+  const { t } = useI18n();
+  return (
+    <ol className="heap-path" data-testid={testId}>
+      {steps.map((st, i) => (
+        <li key={st.object.index} style={{ marginLeft: `${Math.min(i, 14) * 0.9}rem` }}>
+          {i === 0 ? (
+            <span className="heap-root-tag">{t("heap.path.root", { kinds: st.root_kinds.join(", ") })}</span>
+          ) : (
+            <span className="mono heap-via">{st.via ?? "?"} →</span>
+          )}{" "}
+          <span className="mono heap-class">{objectLabel(st.object)}</span>{" "}
+          <span className="mono heap-object-id">{formatObjectId(st.object.object_id)}</span>{" "}
+          <span className="heap-kind">{formatBytes(st.object.retained_bytes)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: HeapAnalysis }) {
   const { t } = useI18n();
   const [steps, setSteps] = useState<PathStep[] | null | undefined>(undefined);
@@ -631,20 +655,166 @@ function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: H
       ) : (
         <>
           {!analysis.random_access && <p className="heap-note heap-note-top">{t("heap.path.noNames")}</p>}
-          <ol className="heap-path" data-testid="heap-path-steps">
-            {steps?.map((st, i) => (
-              <li key={st.object.index} style={{ marginLeft: `${Math.min(i, 14) * 0.9}rem` }}>
-                {i === 0 ? (
-                  <span className="heap-root-tag">{t("heap.path.root", { kinds: st.root_kinds.join(", ") })}</span>
-                ) : (
-                  <span className="mono heap-via">{st.via ?? "?"} →</span>
-                )}{" "}
-                <span className="mono heap-class">{objectLabel(st.object)}</span>{" "}
-                <span className="mono heap-object-id">{formatObjectId(st.object.object_id)}</span>{" "}
-                <span className="heap-kind">{formatBytes(st.object.retained_bytes)}</span>
+          {steps && <PathSteps steps={steps} testId="heap-path-steps" />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function loaderLabel(loader: ObjectRef | null, bootstrap: string): string {
+  return loader ? `${loader.class_name} ${formatObjectId(loader.object_id)}` : bootstrap;
+}
+
+function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspect; number: number; total: number; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
+  const vars = {
+    subject: objectLabel(s.subject),
+    id: formatObjectId(s.subject.object_id),
+    className: s.class_name,
+    count: formatCount(s.count),
+    loader: loaderLabel(s.loader, t("heap.suspects.bootstrap")),
+    size: formatBytes(s.retained_bytes),
+    share: formatShare(s.retained_bytes, total),
+    name: s.thread?.thread.name ?? "?",
+  };
+  const acc = s.accumulation;
+  return (
+    <article className="heap-suspect" data-testid={`heap-suspect-${number}`}>
+      <h3>
+        {t("heap.suspects.problem", { n: number })} <span className={`heap-suspect-kind is-${s.kind}`}>{t(`heap.suspects.kind.${s.kind}` as MessageKey)}</span>
+      </h3>
+      <p className="heap-suspect-text" data-testid={`heap-suspect-${number}-text`}>
+        {t(`heap.suspects.desc.${s.kind}` as MessageKey, vars)}
+        {acc &&
+          " " +
+            t(s.kind === "class" ? "heap.suspects.referencedFrom" : "heap.suspects.accumulated", {
+              object: objectLabel(acc),
+              id: formatObjectId(acc.object_id),
+              size: formatBytes(acc.retained_bytes),
+              share: formatShare(acc.retained_bytes, total),
+            })}{" "}
+        <button type="button" className="btn heap-path-btn" onClick={() => onPath(acc ?? s.subject)}>
+          {t("heap.path.button")}
+        </button>
+      </p>
+      {s.consumers.length > 0 && (
+        <p className="heap-suspect-consumers">
+          <span className="heap-kind">{t("heap.suspects.consumers")}</span>{" "}
+          {s.consumers.map((c, i) => (
+            <Fragment key={c.class_name}>
+              {i > 0 && " · "}
+              <span className="mono">{c.class_name}</span> ×{formatCount(c.objects)} {formatBytes(c.shallow_bytes)}
+            </Fragment>
+          ))}
+        </p>
+      )}
+      {s.thread && s.thread.frames.length > 0 && (
+        <>
+          <p className="heap-note heap-note-top">{t("heap.suspects.frames")}</p>
+          <ol className="heap-frames mono" data-testid={`heap-suspect-${number}-frames`}>
+            {s.thread.frames.map((f) => (
+              <li key={f.depth}>
+                {f.frame ? `at ${f.frame.class_name}.${f.frame.method}(${frameLocation(f.frame, labels)})` : "?"}
+                <ul className="heap-locals">
+                  {f.locals.map((l) => (
+                    <li key={l.object.index} className="heap-local">
+                      <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
+                      <span className="mono heap-class">{objectLabel(l.object)}</span>{" "}
+                      <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>{" "}
+                      <span className="heap-kind">
+                        {formatBytes(l.object.retained_bytes)} · {formatShare(l.object.retained_bytes, total)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ol>
+        </>
+      )}
+      {s.members.length > 0 && (
+        <details className="heap-suspect-members">
+          <summary>{t("heap.suspects.members", { shown: s.members.length, count: formatCount(s.count) })}</summary>
+          <ul className="heap-locals">
+            {s.members.map((m) => (
+              <li key={m.index} className="heap-local">
+                <span className="mono heap-class">{objectLabel(m)}</span> <span className="mono heap-object-id">{formatObjectId(m.object_id)}</span>{" "}
+                <span className="heap-kind">{formatBytes(m.retained_bytes)}</span>{" "}
+                <button type="button" className="btn heap-path-btn" onClick={() => onPath(m)}>
+                  {t("heap.path.button")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {s.path.length > 0 && (
+        <details className="heap-suspect-path">
+          <summary>{t(acc ? "heap.suspects.pathToAccumulation" : "heap.suspects.pathToSubject")}</summary>
+          <PathSteps steps={s.path} />
+        </details>
+      )}
+    </article>
+  );
+}
+
+/** Leak Suspects (feat-099, MAT's FindLeaks): the first report block after the overview. */
+function SuspectsPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  const [threshold, setThreshold] = useState(10);
+  const [input, setInput] = useState("10");
+  const [report, setReport] = useState<SuspectsReport | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setReport(null);
+    void heapSuspects(threshold).then((r) => {
+      if (!cancelled) setReport(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysis, threshold]);
+  const apply = (raw: string) => {
+    const v = Math.round(Number(raw));
+    if (Number.isFinite(v) && v >= 1 && v <= 100) setThreshold(v);
+  };
+  return (
+    <section className="panel" id={sectionDomId("heap-suspects")} data-testid="heap-suspects">
+      <div className="heap-suspects-head">
+        <h2>{t("heap.suspects.title")}</h2>
+        <label className="heap-suspects-threshold">
+          {t("heap.suspects.threshold")}{" "}
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={input}
+            data-testid="heap-suspects-threshold"
+            onChange={(e) => setInput(e.target.value)}
+            onBlur={(e) => apply(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") apply(input);
+            }}
+          />{" "}
+          %
+        </label>
+      </div>
+      {!report ? (
+        <p className="empty">…</p>
+      ) : report.suspects.length === 0 ? (
+        <p className="empty" data-testid="heap-suspects-none">
+          {t("heap.suspects.none", { p: report.threshold_percent, size: formatBytes(report.threshold_bytes) })}
+        </p>
+      ) : (
+        <>
+          <p className="heap-note heap-note-top">
+            {t("heap.suspects.intro", { count: report.suspects.length, p: report.threshold_percent, size: formatBytes(report.threshold_bytes) })}
+          </p>
+          {report.suspects.map((s, i) => (
+            <SuspectCard key={s.subject.index} suspect={s} number={i + 1} total={report.total_bytes} onPath={onPath} />
+          ))}
         </>
       )}
     </section>
@@ -928,6 +1098,7 @@ export default function HeapResults(props: Props) {
         />
         <main className="results">
           <Overview {...props} />
+          {analysis && <SuspectsPanel analysis={analysis} onPath={onPath} />}
           <Histogram summary={summary} />
           {analysis && (
             <>

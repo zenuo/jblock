@@ -79,6 +79,14 @@ ThreadRow { serial?, object, name, state, daemon, priority,
 
 `p` 与 `r` 的默认值来自对 MAT 的了解，**需用本地 MAT 的 Leak Suspects 报告确认**（§6）。目标是嫌疑对象集合与累积点与 MAT 一致，措辞不必相同。
 
+**对照结论（feat-099，2026-12-10）**：取 **p = 10%、r = 0.7**（与 MAT 1.17 的默认值相同），在 `jdk21-threads` / `jdk8-threads` 上与 MAT 报告逐项一致：嫌疑个数（3）、类型、retained 字节数与占比（两位小数）、累积点的类与地址、线程嫌疑的帧与局部变量地址、"top consumers" 的类/个数/字节数。对照中确认的 MAT 细节，已按此实现：
+
+- 同类分组只针对**剩余的**顶层支配者（已是单个大对象嫌疑的不参与），按类对象分组（即类 + 类加载器）；比较用严格大于（`> p·H`）。夹具中 `java.lang.Thread` 组为 47（JDK 8 为 34）个实例，不含已单独成为嫌疑的 jblock-holder。
+- 同类嫌疑的累积点不是"最大成员向下走"，而是 MAT 的**公共路径**：从 GC Root 出发、超过 80% 成员共享的最短路径的末端（成员 > 10,000 时取最大的 10,000 个）。线程组没有公共路径（每个线程本身就是 GC Root），与 MAT 一样不给累积点。
+- 线程嫌疑的"显著帧"：retained ≥ 堆 1% 的局部变量（不含线程自身），最多 10 帧。
+- 敏感度：在这两个夹具上，p 在 (9.3%, 17.5%) 之间、r 在 (0.0001, 0.9997) 之间都得到同样结果；9.3% 是 jblock-tl-owner 线程的占比（p = 5% 时它成为第 4 个嫌疑，测试覆盖）。
+- 性能：2.6 GB / 4900 万对象的语料上，嫌疑计算（含 1.9 GB 嫌疑的 retained 集合按类统计）对总耗时（10.3 s）和峰值内存无可测影响。
+
 ```
 LeakSuspect { kind: object | class | thread,
               subject: ObjectRow | ClassGroup { class_name, loader, count },

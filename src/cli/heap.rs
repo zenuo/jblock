@@ -15,6 +15,7 @@ use jblock_heap::report::{
     analysis_summary, dominator_page, path_to_root, retained_by_class, AnalysisSummary, ObjectRow, PathStep, RetainedRow,
 };
 use jblock_heap::source::{BlockCache, FileSource, ReadAt};
+use jblock_heap::suspects::{leak_suspects, SuspectKind, SuspectsReport, DEFAULT_THRESHOLD_PERCENT};
 use jblock_heap::threads::{thread_details, thread_overview, ThreadDetails, ThreadRow};
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
@@ -81,6 +82,8 @@ pub struct HeapAnalysis {
     pub thread_names: HashMap<u32, String>,
     /// Thread overview (feat-098), largest retained first.
     pub threads: Vec<ThreadRow>,
+    /// Leak Suspects (feat-099).
+    pub suspects: SuspectsReport,
     /// Frames with their locals for the shown threads (`-v` only).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thread_details: Vec<ThreadDetails>,
@@ -153,13 +156,14 @@ pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts:
     } else {
         Vec::new()
     };
-    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names, threads, thread_details })
+    let suspects = leak_suspects(&ix, &dt, reborrow(&mut src), opts.suspect_threshold.unwrap_or(DEFAULT_THRESHOLD_PERCENT));
+    Ok(HeapAnalysis { summary: analysis_summary(&ix, &dt), dominators, retained, path: path_result, thread_names, threads, suspects, thread_details })
 }
 
 /// Heap sections shown when the user did not pass `--section`.
 fn heap_sections(opts: &CliOptions) -> Vec<Section> {
     if opts.sections == Section::defaults() {
-        vec![Section::Summary, Section::Histogram, Section::Retained, Section::Dominators, Section::Arrays, Section::Threads]
+        vec![Section::Summary, Section::Suspects, Section::Histogram, Section::Retained, Section::Dominators, Section::Arrays, Section::Threads]
     } else {
         opts.sections.clone()
     }
@@ -169,7 +173,7 @@ fn heap_sections(opts: &CliOptions) -> Vec<Section> {
 /// when something shows its results.
 fn wants_analysis(opts: &CliOptions) -> bool {
     let s = heap_sections(opts);
-    s.contains(&Section::Dominators) || s.contains(&Section::Retained) || s.contains(&Section::Threads) || opts.heap_path.is_some()
+    [Section::Suspects, Section::Dominators, Section::Retained, Section::Threads].iter().any(|x| s.contains(x)) || opts.heap_path.is_some()
 }
 
 pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E) -> CliExit {
@@ -388,6 +392,91 @@ fn render_thread_overview(o: &mut String, a: &HeapAnalysis, opts: &CliOptions, s
     }
 }
 
+/// One line per hop of a path from a GC root (root first).
+fn render_path_steps(o: &mut String, steps: &[PathStep], indent: &str) {
+    for (k, st) in steps.iter().enumerate() {
+        let obj = format!("{}  0x{:x}  (retained {})", object_label(&st.object), st.object.object_id, fmt_bytes(st.object.retained_bytes));
+        if k == 0 {
+            let kinds: Vec<String> = st.root_kinds.iter().map(kebab).collect();
+            *o += &format!("{indent}[{}] {obj}\n", kinds.join(", "));
+        } else {
+            *o += &format!("{indent}{}↳ {} → {obj}\n", " ".repeat(k.min(12)), st.via.as_deref().unwrap_or("?"));
+        }
+    }
+}
+
+fn pct(part: u64, total: u64) -> f64 {
+    if total > 0 {
+        100.0 * part as f64 / total as f64
+    } else {
+        0.0
+    }
+}
+
+/// Leak Suspects, as in Eclipse MAT's report: one paragraph per suspect.
+fn render_suspects(o: &mut String, r: &SuspectsReport, style: &Style) {
+    *o += &format!(
+        "\n{}  {} retaining more than {}% of the heap ({})\n",
+        style.bold("LEAK SUSPECTS"),
+        r.suspects.len(),
+        r.threshold_percent,
+        fmt_bytes(r.threshold_bytes)
+    );
+    if r.suspects.is_empty() {
+        *o += "  none\n";
+    }
+    let total = r.total_bytes;
+    for (n, s) in r.suspects.iter().enumerate() {
+        let loader = s.loader.as_ref().map_or("<bootstrap>".to_string(), |l| format!("{} 0x{:x}", l.class_name, l.object_id));
+        let size = format!("{} ({:.2}%)", fmt_bytes(s.retained_bytes), pct(s.retained_bytes, total));
+        let head = match s.kind {
+            SuspectKind::Class => format!("{} instances of {}, loaded by {loader}, retain {size}", group(s.count), s.class_name),
+            SuspectKind::Thread => format!(
+                "thread {} ({} 0x{:x}) retains {size} with its local variables",
+                s.thread.as_ref().and_then(|t| t.thread.name.as_deref()).unwrap_or("?"),
+                s.class_name,
+                s.subject.object_id
+            ),
+            SuspectKind::Object => format!("{}  0x{:x}, loaded by {loader}, retains {size}", object_label(&s.subject), s.subject.object_id),
+        };
+        *o += &format!("\n  {} {head}\n", style.bold(&format!("{}.", n + 1)));
+        if let Some(a) = &s.accumulation {
+            let verb = if s.kind == SuspectKind::Class { "most are referenced from" } else { "accumulated in" };
+            *o += &format!(
+                "     {verb} {}  0x{:x}  (retained {}, {:.2}%)\n",
+                object_label(a),
+                a.object_id,
+                fmt_bytes(a.retained_bytes),
+                pct(a.retained_bytes, total)
+            );
+        }
+        if !s.consumers.is_empty() {
+            let top: Vec<String> = s.consumers.iter().take(3).map(|c| format!("{} ×{} {}", c.class_name, group(c.objects), fmt_bytes(c.shallow_bytes))).collect();
+            *o += &format!("     holds {}\n", top.join(" · "));
+        }
+        if let Some(t) = &s.thread {
+            for f in &t.frames {
+                if let Some(fr) = &f.frame {
+                    *o += &format!("     at {}.{}({})\n", fr.class_name, fr.method, frame_location(fr));
+                }
+                for l in &f.locals {
+                    *o += &format!(
+                        "         <{}> {}  0x{:x}  retained {}\n",
+                        local_kind(l.kind),
+                        object_label(&l.object),
+                        l.object.object_id,
+                        fmt_bytes(l.object.retained_bytes)
+                    );
+                }
+            }
+        }
+        if !s.path.is_empty() {
+            *o += "     path from a GC root:\n";
+            render_path_steps(o, &s.path, "       ");
+        }
+    }
+}
+
 fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style: &Style) {
     let s = &a.summary;
     if sections.contains(&Section::Retained) && !a.retained.is_empty() {
@@ -429,17 +518,7 @@ fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style
         *o += &format!("\n{}  {}\n", style.bold("PATH TO GC ROOT"), p.object);
         match &p.steps {
             None => *o += "  not in the dump, or not reachable from a GC root\n",
-            Some(steps) => {
-                for (k, st) in steps.iter().enumerate() {
-                    let obj = format!("{}  0x{:x}  (retained {})", object_label(&st.object), st.object.object_id, fmt_bytes(st.object.retained_bytes));
-                    if k == 0 {
-                        let kinds: Vec<String> = st.root_kinds.iter().map(kebab).collect();
-                        *o += &format!("  [{}] {obj}\n", kinds.join(", "));
-                    } else {
-                        *o += &format!("  {}↳ {} → {obj}\n", " ".repeat(k.min(12)), st.via.as_deref().unwrap_or("?"));
-                    }
-                }
-            }
+            Some(steps) => render_path_steps(o, steps, "  "),
         }
     }
 }
@@ -507,6 +586,10 @@ pub fn render_heap_text(
         let roots: Vec<String> = s.roots.iter().map(|r| format!("{} {}", kebab(&r.kind), group(r.count))).collect();
         o += &format!("  GC roots       {:<12} {}\n", group(t.gc_roots), roots.join(" · "));
         o += &format!("  Threads        {}\n", s.threads.len());
+    }
+
+    if let (true, Some(a)) = (sections.contains(&Section::Suspects), analysis) {
+        render_suspects(&mut o, &a.suspects, style);
     }
 
     if sections.contains(&Section::Histogram) {

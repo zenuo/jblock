@@ -65,6 +65,8 @@ pub enum Section {
     Dominators,
     /// Heap dumps: retained size by class.
     Retained,
+    /// Heap dumps: Leak Suspects (feat-099).
+    Suspects,
 }
 
 impl Section {
@@ -94,6 +96,7 @@ impl Section {
             "arrays" => Some(Self::Arrays),
             "dominators" => Some(Self::Dominators),
             "retained" => Some(Self::Retained),
+            "suspects" => Some(Self::Suspects),
             "all" => None, // handled by caller as expand-all
             _ => None,
         }
@@ -113,6 +116,7 @@ impl Section {
             Self::Arrays,
             Self::Dominators,
             Self::Retained,
+            Self::Suspects,
         ]
     }
 }
@@ -189,7 +193,8 @@ pub fn render_text(analysis: &Analysis, source: &str, opts: &CliOptions) -> Stri
             | Section::Histogram
             | Section::Arrays
             | Section::Dominators
-            | Section::Retained => {}
+            | Section::Retained
+            | Section::Suspects => {}
         }
     }
     out

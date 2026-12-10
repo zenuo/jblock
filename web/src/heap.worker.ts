@@ -121,6 +121,10 @@ workerScope.onmessage = (event: MessageEvent<HeapWorkerRequest>) => {
           reply({ id: msg.id, type: "ok", result: requireSession().threadDetails(msg.index) });
           break;
         }
+        case "suspects": {
+          reply({ id: msg.id, type: "ok", result: requireSession().suspects(msg.thresholdPercent) });
+          break;
+        }
         default: {
           const _exhaustive: never = msg;
           throw new Error(`unknown heap worker request: ${JSON.stringify(_exhaustive)}`);

@@ -57,6 +57,8 @@ pub struct CliOptions {
     pub keep_unreachable: bool,
     /// Heap dumps: print the path from a GC root to this object id.
     pub heap_path: Option<String>,
+    /// Heap dumps: Leak Suspects threshold in percent (default 10).
+    pub suspect_threshold: Option<u32>,
 }
 
 impl Default for CliOptions {
@@ -78,6 +80,7 @@ impl Default for CliOptions {
             events: false,
             keep_unreachable: false,
             heap_path: None,
+            suspect_threshold: None,
         }
     }
 }
@@ -712,6 +715,31 @@ mod tests {
         let threads = v["analysis"]["threads"].as_array().unwrap();
         assert_eq!(threads.len(), 55);
         assert!(threads.iter().any(|t| t["name"] == "jblock-finished" && t["state"] == "terminated" && t["serial"].is_null()));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cli_heap_leak_suspects() {
+        let path = hprof_temp("jdk21-threads", None);
+        // Part of the default heap output, right after the summary.
+        let (code, out, err) = run_paths(vec![path.clone()], CliOptions::default());
+        assert_eq!(code, CliExit::Ok, "{err}");
+        let at = out.find("LEAK SUSPECTS  3 retaining more than 10% of the heap").unwrap();
+        assert!(at > out.find("SUMMARY").unwrap() && at < out.find("CLASS HISTOGRAM").unwrap());
+        assert!(out.contains("1. class ThreadLeakWorkload  0xfc86c230") && out.contains("(39.52%)"), "{out}");
+        assert!(out.contains("accumulated in java.lang.Object[]  0xfca7c4b0"), "{out}");
+        assert!(out.contains("2. 47 instances of java.lang.Thread"), "{out}");
+        assert!(out.contains("3. thread jblock-holder (java.lang.Thread 0xfc86d780) retains 2.0 MB (17.54%)"), "{out}");
+        let (_, json, _) = run_paths(
+            vec![path.clone()],
+            CliOptions { output: OutputFormat::Json, sections: vec![Section::Suspects], suspect_threshold: Some(5), ..CliOptions::default() },
+        );
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let r = &v["analysis"]["suspects"];
+        assert_eq!(r["threshold_percent"], 5);
+        let kinds: Vec<&str> = r["suspects"].as_array().unwrap().iter().map(|s| s["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["object", "class", "thread", "thread"]);
+        assert_eq!(r["suspects"][3]["thread"]["thread"]["name"], "jblock-tl-owner");
         std::fs::remove_file(path).unwrap();
     }
 }

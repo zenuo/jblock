@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-10T09:25:15.064Z",
+  "generated_at": "2026-12-10T09:34:29.751Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 100,
     "pass": 100,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 246,
+    "cargo_passed": 251,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3295,13 +3295,43 @@
     {
       "id": "feat-099",
       "name": "Leak Suspects (MAT FindLeaks style)",
-      "status_in_list": "planned",
+      "status_in_list": "done",
       "ok": true,
       "checks": [
         {
-          "name": "pending",
+          "name": "cargo:suspects_match_eclipse_mat",
           "ok": true,
-          "detail": "skipped (status=planned); 3 acceptance criteria recorded"
+          "detail": "passed as suspects::tests::suspects_match_eclipse_mat"
+        },
+        {
+          "name": "cargo:suspect_consumers_match_eclipse_mat",
+          "ok": true,
+          "detail": "passed as suspects::tests::suspect_consumers_match_eclipse_mat"
+        },
+        {
+          "name": "cargo:suspects_follow_the_threshold",
+          "ok": true,
+          "detail": "passed as suspects::tests::suspects_follow_the_threshold"
+        },
+        {
+          "name": "cargo:common_path_ends_at_the_shared_container",
+          "ok": true,
+          "detail": "passed as suspects::tests::common_path_ends_at_the_shared_container"
+        },
+        {
+          "name": "cargo:cli_heap_leak_suspects",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_leak_suspects"
+        },
+        {
+          "name": "static:heap crate Leak Suspects (p = 10%, r = 0.7, common path for groups), wasm binding, CLI section + threshold flag",
+          "ok": true,
+          "detail": "heap crate Leak Suspects (p = 10%, r = 0.7, common path for groups), wasm binding, CLI section + threshold flag"
+        },
+        {
+          "name": "static:web: first report block after the overview with threshold input (8 locales); design doc records the MAT comparison",
+          "ok": true,
+          "detail": "web: first report block after the overview with threshold input (8 locales); design doc records the MAT comparison"
         }
       ]
     },

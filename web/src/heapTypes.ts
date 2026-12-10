@@ -254,3 +254,41 @@ export interface ThreadDetails {
   frames: FrameLocals[];
   other_locals: LocalRow[];
 }
+
+/** Leak Suspects (feat-099); mirrors `jblock_heap::suspects`. */
+export type SuspectKind = "object" | "class" | "thread";
+
+export interface SuspectConsumer {
+  class_name: string;
+  objects: number;
+  shallow_bytes: number;
+}
+
+export interface ThreadSuspect {
+  thread: ThreadRow;
+  frames: FrameLocals[];
+}
+
+export interface LeakSuspect {
+  kind: SuspectKind;
+  subject: ObjectRow;
+  /** `class X` for class objects. */
+  class_name: string;
+  loader: ObjectRef | null;
+  count: number;
+  retained_bytes: number;
+  /** Object suspects: dominator chain to the accumulation point; groups: shared path from a GC root. */
+  chain: ObjectRow[];
+  accumulation: ObjectRow | null;
+  path: PathStep[];
+  consumers: SuspectConsumer[];
+  members: ObjectRow[];
+  thread: ThreadSuspect | null;
+}
+
+export interface SuspectsReport {
+  threshold_percent: number;
+  threshold_bytes: number;
+  total_bytes: number;
+  suspects: LeakSuspect[];
+}

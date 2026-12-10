@@ -2140,6 +2140,34 @@ FEATURE_CHECKS["feat-098"] = {
   ],
 };
 
+FEATURE_CHECKS["feat-099"] = {
+  cargo: [
+    "suspects_match_eclipse_mat",
+    "suspect_consumers_match_eclipse_mat",
+    "suspects_follow_the_threshold",
+    "common_path_ends_at_the_shared_container",
+    "cli_heap_leak_suspects",
+  ],
+  static: [
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/suspects.rs", ["pub fn leak_suspects(", "pub fn accumulation_chain(", "pub fn common_path(", "DEFAULT_THRESHOLD_PERCENT: u32 = 10", "BIG_DROP_RATIO: f64 = 0.7"]) &&
+        contains("crates/jblock-heap/src/wasm.rs", "pub fn suspects(") &&
+        containsAll("src/cli/heap.rs", ["fn render_suspects(", "Section::Suspects"]) &&
+        contains("src/bin/jblock.rs", 'long = "suspect-threshold"'),
+      detail: "heap crate Leak Suspects (p = 10%, r = 0.7, common path for groups), wasm binding, CLI section + threshold flag",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-suspects"', 'data-testid="heap-suspects-threshold"', "<SuspectsPanel"]) &&
+        contains("web/src/reportNav.ts", '"heap-suspects"') &&
+        contains("web/src/i18n/heapMessages.ts", '"heap.suspects.desc.thread"') &&
+        contains("docs/design/heap-thread-leak-analysis.md", "对照结论（feat-099"),
+      detail: "web: first report block after the overview with threshold input (8 locales); design doc records the MAT comparison",
+    }),
+  ],
+};
+
 function run(cmd, cmdArgs, opts = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: ROOT,

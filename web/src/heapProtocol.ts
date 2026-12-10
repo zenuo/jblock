@@ -11,7 +11,8 @@ export type HeapWorkerRequest =
   | { id: number; type: "retained"; query: RetainedQuery }
   | { id: number; type: "path"; index: number }
   | { id: number; type: "threads" }
-  | { id: number; type: "threadDetails"; index: number };
+  | { id: number; type: "threadDetails"; index: number }
+  | { id: number; type: "suspects"; thresholdPercent: number };
 
 /** Long-running phases reported while a request runs. */
 export type HeapPhase = "summary" | "index" | "link" | "dominators";

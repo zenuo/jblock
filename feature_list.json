@@ -1322,13 +1322,13 @@
       "dependencies": [
         "feat-098"
       ],
-      "status": "planned",
+      "status": "done",
       "acceptance": [
         "Suspects and accumulation points match MAT's Leak Suspects report on the new fixtures",
         "Default p / r determined from the MAT comparison (not copied from MAT) and recorded in the design doc §4.4",
         "Web (8 locales) + CLI; browser verification recorded"
       ],
-      "evidence": ""
+      "evidence": "crates/jblock-heap/src/suspects.rs after MAT FindLeaksQuery: single top-level dominators > p·H (thread suspects when a Thread, with frames whose locals retain ≥ 1% of the heap), remaining top-level dominators grouped by class object > p·H, accumulation point by dominator descent while the largest child keeps ≥ r of its parent, groups via MAT's common path (> 80% of members, up to 10,000 largest) over the BFS shortest-path tree; consumers = retained set by class. Defaults decided after the MAT comparison: p = 10%, r = 0.7 (design doc §4.4). suspects_match_eclipse_mat: identical to the committed MAT 1.17 Leak Suspects on jdk21-threads and jdk8-threads — 3 suspects, kinds, retained bytes, shares (2 decimals), accumulation class/address/retained, thread frame + local address; suspect_consumers_match_eclipse_mat: top consumers byte[] ×20,008 4,160,248 / Item ×20,000 480,000 / Object[] ×4 84,528 (class suspect), Thread group byte[] ×104, Thread ×47. Threshold 5% adds jblock-tl-owner. wasm suspects(p); web: Leak suspects block right after the overview (nav: Overview → Leak suspects → Class histogram), threshold input, cards with description, accumulation, largest classes, significant frames/locals, members, path from a GC root (8 locales). CLI: LEAK SUSPECTS in the default heap output after SUMMARY, -s suspects, --suspect-threshold, JSON analysis.suspects. Browser (Chrome, /tmp/jblock-browser/check-099.mjs): jdk21/jdk8 three cards as MAT, path button → …static ACCUMULATOR → ArrayList → elementData → Object[]; threshold 5% → 4 suspects, 60% → none; zh text; no page errors. 2.6 GB corpus (CLI release): suspects add no measurable time (10.32 s) or memory; 1 suspect class HeapWorkload 98.77% accumulated in the LEAK HashMap's Node[]."
     },
     {
       "id": "feat-100",

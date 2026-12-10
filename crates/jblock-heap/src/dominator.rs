@@ -106,6 +106,13 @@ impl DominatorTree {
         &self.children[self.child_start[slot] as usize..self.child_start[slot + 1] as usize]
     }
 
+    /// Predecessor of `i` on its shortest path from a GC root: an `ObjIdx`,
+    /// [`VIRTUAL_ROOT`] for root objects, `None` when not reachable from a root.
+    pub fn path_parent(&self, i: ObjIdx) -> Option<u32> {
+        let p = self.path_parent[i as usize];
+        (p != NONE).then_some(p)
+    }
+
     /// Shortest reference chain from a GC root to `i` (root first), or `None`
     /// when `i` is not reachable from any root.
     pub fn path_to_root(&self, i: ObjIdx) -> Option<Vec<ObjIdx>> {

@@ -51,7 +51,7 @@ enum ColorArg {
     name = "jblock",
     version,
     about = "Analyze Java thread dumps, GC logs and HPROF heap dumps (file, stdin pipe, or clipboard)",
-    after_help = "INPUT:\n  FILE(s)              thread dumps (multiple = series analysis) and/or GC logs\n                       (JDK 8 PrintGCDetails or JDK 9+ -Xlog:gc*; rotated segments are stitched)\n  stdin pipe           jstack $PID | jblock\n  -c / --clipboard     paste text from the OS clipboard\n                       (pbpaste, wl-paste, xclip/xsel, or PowerShell Get-Clipboard)\n  FILE.hprof           HPROF heap dump (jmap / jcmd GC.heap_dump), streamed from disk\n\nGC SECTIONS:\n  findings, summary, causes, pauses (longest), events (all; -n limits)\n\nHEAP DUMP SECTIONS:\n  summary, histogram, retained, dominators, arrays, threads (-n limits rows, -v shows all frames)\n  retained / dominators / threads names / --path build the object index (two more passes)\n\nEXIT CODES:\n  0  clean or info-only\n  1  warning/critical findings or deadlocks; heap dump truncated or partly unreadable\n  2  usage / I/O error\n  3  input is not a recognizable dump, GC log or heap dump"
+    after_help = "INPUT:\n  FILE(s)              thread dumps (multiple = series analysis) and/or GC logs\n                       (JDK 8 PrintGCDetails or JDK 9+ -Xlog:gc*; rotated segments are stitched)\n  stdin pipe           jstack $PID | jblock\n  -c / --clipboard     paste text from the OS clipboard\n                       (pbpaste, wl-paste, xclip/xsel, or PowerShell Get-Clipboard)\n  FILE.hprof           HPROF heap dump (jmap / jcmd GC.heap_dump), streamed from disk\n\nGC SECTIONS:\n  findings, summary, causes, pauses (longest), events (all; -n limits)\n\nHEAP DUMP SECTIONS:\n  summary, suspects, histogram, retained, dominators, arrays, threads (-n limits rows, -v shows all frames)\n  suspects / retained / dominators / threads / --path build the object index (two more passes)\n\nEXIT CODES:\n  0  clean or info-only\n  1  warning/critical findings or deadlocks; heap dump truncated or partly unreadable\n  2  usage / I/O error\n  3  input is not a recognizable dump, GC log or heap dump"
 )]
 struct Args {
     /// Thread dump / GC log file(s). Use `-` for stdin. Multiple dumps = series analysis.
@@ -76,6 +76,10 @@ struct Args {
     /// Heap dumps: show the shortest path from a GC root to this object id (0x… or decimal).
     #[arg(long = "path", value_name = "OBJECT_ID")]
     heap_path: Option<String>,
+
+    /// Heap dumps: Leak Suspects retain more than this percent of the heap (default 10, as Eclipse MAT).
+    #[arg(long = "suspect-threshold", value_name = "PERCENT", value_parser = clap::value_parser!(u32).range(1..=100))]
+    suspect_threshold: Option<u32>,
 
     /// Read dump text from the system clipboard.
     #[arg(short = 'c', long = "clipboard")]
@@ -184,6 +188,7 @@ fn build_options(args: Args) -> Result<CliOptions, String> {
         events: args.events,
         keep_unreachable: args.keep_unreachable,
         heap_path: args.heap_path,
+        suspect_threshold: args.suspect_threshold,
     })
 }
 

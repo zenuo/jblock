@@ -121,18 +121,18 @@ pub struct ThreadRow {
 }
 
 /// Whether instances of each class are threads (`java.lang.Thread` or a subclass).
-struct ThreadClasses<'a> {
+pub(crate) struct ThreadClasses<'a> {
     ix: &'a HeapIndex,
     thread_class: Option<u64>,
     memo: FastMap<bool>,
 }
 
 impl<'a> ThreadClasses<'a> {
-    fn new(ix: &'a HeapIndex) -> Self {
+    pub(crate) fn new(ix: &'a HeapIndex) -> Self {
         Self { ix, thread_class: ix.symbols.class_id_by_raw_name("java/lang/Thread"), memo: FastMap::default() }
     }
 
-    fn is_thread(&mut self, object: ObjIdx) -> bool {
+    pub(crate) fn is_thread(&mut self, object: ObjIdx) -> bool {
         let (Some(tc), Some(class)) = (self.thread_class, self.ix.class_of(object)) else { return false };
         if self.ix.kind(object) != ObjKind::Instance {
             return false;
