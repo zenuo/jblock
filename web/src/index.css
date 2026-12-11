@@ -3332,6 +3332,11 @@ th {
   border-radius: 6px;
 }
 
+.heap-held-tag {
+  font-weight: 700;
+  color: #c0392b;
+}
+
 .heap-report-banner {
   margin: 0 0 0.4rem;
   font-size: 0.85rem;

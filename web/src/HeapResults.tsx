@@ -711,13 +711,14 @@ function loaderLabel(loader: ObjectRef | null, bootstrap: string): string {
 }
 
 /** A stack local: share and retained size first. */
-function LocalItem({ local: l, total, onPath }: { local: LocalRow; total: number; onPath?: (row: ObjectRow) => void }) {
+function LocalItem({ local: l, total, onPath, held }: { local: LocalRow; total: number; onPath?: (row: ObjectRow) => void; held?: boolean }) {
   const { t } = useI18n();
   return (
-    <li className="heap-local" data-testid={`heap-local-${l.object.index}`}>
+    <li className={`heap-local${held ? " is-held" : ""}`} data-testid={`heap-local-${l.object.index}`} data-held={held || undefined}>
       <Metrics bytes={l.object.retained_bytes} total={total} />
       <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
       <span className="mono heap-class">{objectLabel(l.object)}</span> <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>
+      {held && <span className="heap-held-tag"> ◀ {t("heap.suspects.heldLocal")}</span>}
       {onPath && (
         <>
           {" "}
@@ -735,6 +736,7 @@ function SuspectStackView({ stack: st, total, testId }: { stack: SuspectStack; t
   const { t } = useI18n();
   const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
   const marked = new Set(st.marked);
+  const held = new Set(st.held ?? []);
   return (
     <div className="heap-suspect-stack" data-testid={testId}>
       <p className="heap-suspect-stack-head">
@@ -758,7 +760,7 @@ function SuspectStackView({ stack: st, total, testId }: { stack: SuspectStack; t
               {f.locals.length > 0 && (
                 <ul className="heap-locals">
                   {f.locals.map((l) => (
-                    <LocalItem key={l.object.index} local={l} total={total} />
+                    <LocalItem key={l.object.index} local={l} total={total} held={held.has(l.object.index)} />
                   ))}
                 </ul>
               )}
@@ -769,7 +771,7 @@ function SuspectStackView({ stack: st, total, testId }: { stack: SuspectStack; t
       {st.other_locals.length > 0 && (
         <ul className="heap-locals">
           {st.other_locals.map((l) => (
-            <LocalItem key={l.object.index} local={l} total={total} />
+            <LocalItem key={l.object.index} local={l} total={total} held />
           ))}
         </ul>
       )}

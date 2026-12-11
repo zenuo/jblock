@@ -457,13 +457,19 @@ fn pct(part: u64, total: u64) -> f64 {
 
 /// A stack local: share and retained size first.
 fn local_line(l: &jblock_heap::threads::LocalRow, total: u64, indent: &str) -> String {
+    held_local_line(l, total, indent, false)
+}
+
+/// A stack local; `◀ suspect` when it is the one holding the suspect.
+fn held_local_line(l: &jblock_heap::threads::LocalRow, total: u64, indent: &str, held: bool) -> String {
     format!(
-        "{indent}{:>7}  {:>9}  <{}> {}  0x{:x}\n",
+        "{indent}{:>7}  {:>9}  <{}> {}  0x{:x}{}\n",
         share(l.object.retained_bytes, total),
         fmt_bytes(l.object.retained_bytes),
         local_kind(l.kind),
         object_label(&l.object),
-        l.object.object_id
+        l.object.object_id,
+        if held { "  ◀ suspect" } else { "" }
     )
 }
 
@@ -496,11 +502,11 @@ fn render_suspect_stack(o: &mut String, st: &SuspectStack, total: u64, style: &S
         let at = f.frame.as_ref().map_or("?".to_string(), |fr| format!("{}.{}({})", fr.class_name, fr.method, frame_location(fr)));
         *o += &format!("     {mark} at {at}\n");
         for l in &f.locals {
-            *o += &local_line(l, total, "         ");
+            *o += &held_local_line(l, total, "         ", st.held.contains(&l.object.index));
         }
     }
     for l in &st.other_locals {
-        *o += &local_line(l, total, "       ");
+        *o += &held_local_line(l, total, "       ", true);
     }
 }
 

@@ -739,7 +739,7 @@ mod tests {
         // Top suspects: complete stacks, the frame holding the 2 MiB byte[] marked.
         let holder = &out[out.find("stack of jblock-holder 0xfc86d780 (the suspect thread) · 12 frame(s) · ▶ 1 frame(s) hold the suspect").unwrap()..];
         assert!(holder.contains("       at jdk.internal.misc.Unsafe.park(Native Method)\n"), "{holder}");
-        assert!(holder.contains("     ▶ at ThreadLeakWorkload$Holder.level3(ThreadLeakWorkload.java:78)\n          17.54%     2.0 MB  <java local> byte[]  0xfc86dba0"), "{holder}");
+        assert!(holder.contains("     ▶ at ThreadLeakWorkload$Holder.level3(ThreadLeakWorkload.java:78)\n          17.54%     2.0 MB  <java local> byte[]  0xfc86dba0  ◀ suspect"), "{holder}");
         assert!(holder.contains("       at java.lang.Thread.run(Thread.java:1583)\n"), "{holder}");
         assert!(out.contains("stack of main 0x") && out.contains("▶ at ThreadLeakWorkload.main(ThreadLeakWorkload.java:136)"), "{out}");
         assert!(out.contains("no thread stack refers to it: see the path from a GC root"), "{out}");

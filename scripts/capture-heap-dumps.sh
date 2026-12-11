@@ -22,6 +22,11 @@
 #       (default ~/.cache/jblock-heap-corpus). Never commit these.
 #       JBLOCK_HEAP_GZ=1 also writes corpus-<MB>m.hprof.gz with GC.heap_dump -gz=1.
 #
+#   ./scripts/capture-heap-dumps.sh stacks [MB]     (default: 3584)
+#       StackLeakWorkload.java: a multi-GB heap held by thread stacks / a ThreadLocal /
+#       a static field, so the largest leak suspects are threads with deep stacks
+#       (feat-102). Writes $JBLOCK_HEAP_CORPUS/stacks-<MB>m.hprof (~MB plus a few %).
+#
 # JDKs: JAVA_HOME (or PATH) for JDK 21; JAVA8_HOME, else `mise where java@temurin-8`.
 
 set -euo pipefail
@@ -42,7 +47,8 @@ JAVAC21="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 JCMD21="${JAVA_HOME:+$JAVA_HOME/bin/}jcmd"
 
 "$JAVAC21" -source 8 -target 8 -d "$WORK" "$ROOT/scripts/heap-capture/HeapWorkload.java" \
-  "$ROOT/scripts/heap-capture/ThreadLeakWorkload.java" 2>/dev/null
+  "$ROOT/scripts/heap-capture/ThreadLeakWorkload.java" \
+  "$ROOT/scripts/heap-capture/StackLeakWorkload.java" 2>/dev/null
 # Main class started by start_workload (the threads mode switches it).
 WORKLOAD=HeapWorkload
 
@@ -157,8 +163,20 @@ case "$mode" in
       report "$out"
     done
     ;;
+  stacks)
+    mb="${2:-3584}"
+    mkdir -p "$CORPUS"
+    out="$CORPUS/stacks-${mb}m.hprof"
+    WORKLOAD=StackLeakWorkload
+    echo "== stacks ${mb} MB -> $out"
+    start_workload "$JAVA21" "-Xmx$((mb + mb / 2 + 512))m" -XX:+UseParallelGC "-Djblock.scaleMB=$mb"
+    rm -f "$out"
+    "$JCMD21" "$PID" GC.heap_dump "$out" >/dev/null
+    stop_workload
+    report "$out"
+    ;;
   *)
-    echo "usage: $0 [fixtures | corpus [MB ...]]" >&2
+    echo "usage: $0 [fixtures | threads | corpus [MB ...] | stacks [MB]]" >&2
     exit 2
     ;;
 esac

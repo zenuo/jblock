@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T03:50:38.475Z",
+  "generated_at": "2026-12-11T04:11:25.857Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
     "total": 102,
@@ -3463,9 +3463,9 @@
           "detail": "import-files tests (heap dumps still split first)"
         },
         {
-          "name": "static:complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version",
+          "name": "static:complete stacks of the largest 4 suspects, holding frame ▶ and local ◀ (Rust, CLI text + JSON, TS types); JSON leads with generator / version; multi-GB stack-held corpus workload",
           "ok": true,
-          "detail": "complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version"
+          "detail": "complete stacks of the largest 4 suspects, holding frame ▶ and local ◀ (Rust, CLI text + JSON, TS types); JSON leads with generator / version; multi-GB stack-held corpus workload"
         },
         {
           "name": "static:web: suspect stacks, metrics-first cards, CLI report import (any dump size), hints, 8 locales",

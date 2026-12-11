@@ -55,6 +55,7 @@ assert.equal(holder.stacks[0].thread.name, "jblock-holder");
 assert.equal(holder.stacks[0].frames.length, 12, "complete stack");
 assert.deepEqual(holder.stacks[0].marked, [7]);
 assert.equal(holder.stacks[0].frames[7].frame.method, "level3");
+assert.equal(holder.stacks[0].held.length, 1, "the byte[] local holding the suspect");
 
 const threads = await b.threads();
 assert.ok(threads.length > 40);

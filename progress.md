@@ -7,7 +7,7 @@
 
 ### What's Done
 
-- [x] Leak suspects: the largest 4 (`FULL_STACK_SUSPECTS`) carry up to 3 complete thread stacks each (suspect thread / thread on the GC-root path / threads whose locals belong to, retain or sit below the suspect), frames holding the suspect marked ▶ — Rust (`suspects.rs`), CLI text + JSON, web cards
+- [x] Leak suspects: the largest 4 (`FULL_STACK_SUSPECTS`) carry up to 3 complete thread stacks each (holding frame ▶ and the holding local ◀ marked) (suspect thread / thread on the GC-root path / threads whose locals belong to, retain or sit below the suspect), frames holding the suspect marked ▶ — Rust (`suspects.rs`), CLI text + JSON, web cards
 - [x] > 3 GB dumps on the web: wasm64 (already on Pages) analyzes the 4.0 GB / 73 M-object corpus dump in Chrome (suspects after 27 s); when the browser cannot (wasm32 only, Safari, > 12 GiB, worker OOM) the page offers `jblock <dump> -j > <dump>.json`, and that JSON opens in the page as a heap report (`heapReport.ts`: report backend for every heap view; suspects with stacks, thread leaks, threads with frames, tables)
 - [x] CLI JSON: `generator` / `version` first (struct serialization keeps order; the page sniffs the head, tail too for re-saved JSON), `compressed`, every thread's frames, 200 rows by default
 - [x] Metrics on the left: CLI suspects / path / locals / all heap tables / HT findings / thread templates / executors, thread-dump SUMMARY (share, count, state per line), GC causes table; web suspect cards (large share + size left), path / local / member rows, histogram / retained / dominators / arrays / roots / threads / templates / executors / ThreadLocals tables, thread states, GC causes (page + HTML export); suspect sentences rewritten share-first in 8 locales
@@ -19,7 +19,8 @@
 ### What's Next
 
 1. Publish: push `main` / tag — outward-facing, ask first.
-2. Local browser scripts under /tmp/jblock-browser (check-094 / check-099) assert the old column order / sentences; `check-102.mjs` is the current one.
+2. Verify in Firefox 134+ / Edge 133+ by hand (only Chrome was automated).
+3. Local browser scripts under /tmp/jblock-browser (check-094 / check-099) assert the old column order / sentences; `check-102.mjs` is the current one.
 
 ### Decisions Made
 
@@ -45,6 +46,12 @@ browser (local Chrome, /tmp/jblock-browser/check-102.mjs, vite preview of the pr
   4.0 GB corpus (3,986,937,168 B, 73.3 M objects): ?heapEngine=wasm32 → too large + "jblock corpus-3072m.hprof -j > corpus-3072m.json";
   its CLI report → suspect 99.2% / 2.83 GB; wasm64 in the page → suspects after 27.1 s; no page errors
 CLI on the 4.0 GB dump: 15.2 s, peak RSS 4.4 GiB
+> 3 GB with thread-held suspects: ./scripts/capture-heap-dumps.sh stacks 3584 → stacks-3584m.hprof (3,807,920,201 B, 1.4 M objects)
+  CLI -s suspects: 4 suspects, each with complete stacks; ▶ loadBatch / buildReport / main, ◀ the holding local
+    (#3 jblock-session-worker held through a ThreadLocal: 10-frame stack, no marked frame, path via threadLocals)
+  Chrome 157 (/tmp/jblock-browser/check-102-big-stacks.mjs chrome): in-page (wasm64) and its CLI JSON report —
+    suspects 1–4: 13 / 12 / 10 / 3 frames, marked frame + held local as in the CLI; no page errors
+  Firefox / Edge: NOT verified (the snap Firefox hangs under puppeteer; running a downloaded Firefox build was not permitted; no Edge here)
 ```
 
 ---

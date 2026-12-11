@@ -2235,8 +2235,11 @@ FEATURE_CHECKS["feat-102"] = {
       ok:
         containsAll("crates/jblock-heap/src/suspects.rs", ["pub const FULL_STACK_SUSPECTS: usize = 4;", "pub struct SuspectStack", "fn suspect_stacks("]) &&
         containsAll("src/cli/heap.rs", ["fn render_suspect_stack(", "struct HeapJson<'a>", "generator: &'a str"]) &&
-        containsAll("web/src/heapTypes.ts", ["export const FULL_STACK_SUSPECTS = 4;", "stacks: SuspectStack[];"]),
-      detail: "complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version",
+        containsAll("web/src/heapTypes.ts", ["export const FULL_STACK_SUSPECTS = 4;", "stacks: SuspectStack[];", "held: number[];"]) &&
+        contains("src/cli/heap.rs", "◀ suspect") &&
+        containsAll("scripts/capture-heap-dumps.sh", ["  stacks)", "WORKLOAD=StackLeakWorkload"]) &&
+        fileExists("scripts/heap-capture/StackLeakWorkload.java"),
+      detail: "complete stacks of the largest 4 suspects, holding frame ▶ and local ◀ (Rust, CLI text + JSON, TS types); JSON leads with generator / version; multi-GB stack-held corpus workload",
     }),
     () => ({
       ok:

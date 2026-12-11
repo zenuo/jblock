@@ -283,6 +283,8 @@ export interface SuspectStack {
   frames: FrameLocals[];
   /** Depths of the frames holding the suspect. */
   marked: number[];
+  /** The locals (object indices) holding the suspect. */
+  held: number[];
   other_locals: LocalRow[];
 }
 

@@ -136,11 +136,14 @@ fn top_suspects_carry_complete_stacks() {
         assert_eq!(st.marked, [level3], "{v}");
         let f = &st.frames[level3 as usize];
         assert_eq!(f.frame.as_ref().unwrap().method, "level3", "{v}");
-        assert!(f.locals.iter().any(|l| l.object.class_name == "byte[]" && l.object.retained_bytes >= 2 << 20), "{v}");
+        let big = f.locals.iter().find(|l| l.object.class_name == "byte[]" && l.object.retained_bytes >= 2 << 20).unwrap();
+        assert_eq!(st.held, [big.object.index], "{v}: the local holding the suspect");
         // main() keeps a reference to the holder thread in a local.
         let main = &holder.stacks[1];
         assert_eq!(main.marked.len(), 1, "{v}");
         assert_eq!(main.frames[main.marked[0] as usize].frame.as_ref().unwrap().method, "main", "{v}");
+        // Of main's large locals, only the holder thread is this suspect's.
+        assert_eq!(main.held, [holder.subject.index], "{v}");
         // A thread group's largest member: its own locals are not "held".
         let group = &report.suspects[1];
         assert_eq!(group.kind, SuspectKind::Class);

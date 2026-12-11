@@ -91,6 +91,8 @@ pub struct SuspectStack {
     pub frames: Vec<FrameLocals>,
     /// Depths of the frames whose locals belong to the suspect.
     pub marked: Vec<u32>,
+    /// The locals (object indices) that belong to the suspect.
+    pub held: Vec<ObjIdx>,
     /// Locals of the suspect without a known frame (JNI, native stack).
     pub other_locals: Vec<LocalRow>,
 }
@@ -372,21 +374,27 @@ fn suspect_stacks(
         .map(|(t, reason)| {
             let details = thread_details(ix, dt, again(&mut src), t);
             let mut marked = Vec::new();
+            let mut held: Vec<ObjIdx> = Vec::new();
             let frames = details
                 .frames
                 .into_iter()
                 .map(|mut f| {
-                    let held = f.locals.iter().any(|l| l.object.index != t && objects.holds(ix, dt, l.object.index));
-                    f.locals.retain(|l| l.object.index != t && (l.object.retained_bytes >= min || objects.holds(ix, dt, l.object.index)));
+                    let mine: Vec<ObjIdx> = f.locals.iter().map(|l| l.object.index).filter(|&i| i != t && objects.holds(ix, dt, i)).collect();
+                    f.locals.retain(|l| l.object.index != t && (l.object.retained_bytes >= min || mine.contains(&l.object.index)));
                     f.retained_bytes = f.locals.iter().map(|l| l.object.retained_bytes).sum();
-                    if held {
+                    if !mine.is_empty() {
                         marked.push(f.depth);
                     }
+                    held.extend(mine);
                     f
                 })
                 .collect();
-            let other_locals = details.other_locals.into_iter().filter(|l| l.object.index != t && objects.holds(ix, dt, l.object.index)).collect();
-            SuspectStack { reason, thread: details.thread, frames, marked, other_locals }
+            let other_locals: Vec<LocalRow> =
+                details.other_locals.into_iter().filter(|l| l.object.index != t && objects.holds(ix, dt, l.object.index)).collect();
+            held.extend(other_locals.iter().map(|l| l.object.index));
+            held.sort_unstable();
+            held.dedup();
+            SuspectStack { reason, thread: details.thread, frames, marked, held, other_locals }
         })
         .collect()
 }

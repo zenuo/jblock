@@ -173,7 +173,10 @@ export function parseHeapReport(text: string): HeapReport | null {
   const analysis: HeapAnalysis | null = a ? { ...a.summary, thread_names: a.thread_names ?? {}, random_access: true } : null;
   if (a) {
     // Older reports: no complete stacks.
-    for (const s of a.suspects.suspects) s.stacks ??= [];
+    for (const s of a.suspects.suspects) {
+      s.stacks ??= [];
+      for (const st of s.stacks) st.held ??= [];
+    }
   }
   return { summary, analysis, backend: reportBackend(summary, a), generator: typeof raw.generator === "string" ? raw.generator : "jblock" };
 }
