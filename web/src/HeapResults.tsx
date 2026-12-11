@@ -112,6 +112,10 @@ function AnalysisBanner({ summary, name, analysis, analysisError, onReanalyze, b
     return (
       <p className="heap-warning" role="alert" data-testid="heap-analysis-failed">
         {t("heap.analysis.failed", { error: analysisError })}
+        <br />
+        <span data-testid="heap-report-hint">
+          {t("heap.analysis.reportHint")} <code>{reportCommand(name)}</code>
+        </span>
       </p>
     );
   }
