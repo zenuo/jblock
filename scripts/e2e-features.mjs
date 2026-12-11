@@ -1017,9 +1017,9 @@ FEATURE_CHECKS["feat-051"] = {
     () => ({
       ok:
         contains("web/src/index.css", ".app.has-results") &&
-        contains("web/src/index.css", "min(2560px, 100%)") &&
+        /\.app\.has-results,\s*\.app\.report\s*\{[^}]*max-width:\s*none/.test(readText("web/src/index.css")) &&
         contains("web/src/index.css", "max-width: 980px"),
-      detail: "home shell 980px; results workspace widens to the viewport (2560px cap, feat-103)",
+      detail: "home shell 980px; results workspace spans the viewport (feat-103)",
     }),
     () => ({
       ok:
@@ -1058,7 +1058,7 @@ FEATURE_CHECKS["feat-053"] = {
       ok:
         contains("web/src/index.css", ".app.has-results,") &&
         contains("web/src/index.css", ".app.report") &&
-        contains("web/src/index.css", "min(2560px, 100%)") &&
+        /\.app\.has-results,\s*\.app\.report\s*\{[^}]*max-width:\s*none/.test(readText("web/src/index.css")) &&
         contains("web/src/export.ts", 'class="app report"'),
       detail: "export .app.report shares the wide denser shell with has-results",
     }),
@@ -2292,16 +2292,18 @@ FEATURE_CHECKS["feat-103"] = {
     },
     () => {
       const css = readText("web/src/index.css");
+      const shell = css.match(/^\.app\.has-results,\s*\.app\.report\s*\{([^}]*)\}/m);
       const table = css.match(/^\.table-scroll > table\s*\{([^}]*)\}/m);
       return {
         ok:
-          contains("web/src/index.css", "max-width: min(2560px, 100%)") &&
+          Boolean(shell) &&
+          /max-width\s*:\s*none/.test(shell[1]) &&
+          /padding\s*:\s*0\.75rem 0 2\.25rem/.test(shell[1]) &&
           Boolean(table) &&
-          /width\s*:\s*100%/.test(table[1]) &&
-          !/max-content/.test(table[1]) &&
+          /width\s*:\s*max-content/.test(table[1]) &&
           contains("web/src/index.css", ".heap-dom-object-line") &&
           !/^\.heap-dom-object\s*\{/m.test(css),
-        detail: "results shell up to 2560px; tables fill the panel and wrap long cells; heap object cells stay table cells",
+        detail: "results shell spans the viewport with no side gutter; table cells stay on one line; heap object cells stay table cells",
       };
     },
     () => ({

@@ -557,7 +557,7 @@
         "Results stack/panel spacing is tighter under has-results",
         "./init.sh green; e2e FEATURE_CHECKS for feat-051"
       ],
-      "evidence": "index.css .app.has-results max-width 1440px + tighter padding/gaps; home remains 980px; e2e feat-051; widened to min(2560px, 100%) by feat-103"
+      "evidence": "index.css .app.has-results max-width 1440px + tighter padding/gaps; home remains 980px; e2e feat-051; spans the whole viewport (no cap, no side gutter) since feat-103"
     },
     {
       "id": "feat-052",
@@ -589,7 +589,7 @@
         "Export keeps class=\"app report\"; home empty state remains 980px",
         "./init.sh green; e2e FEATURE_CHECKS for feat-053"
       ],
-      "evidence": "index.css .app.report grouped with .app.has-results width/padding + panel density; e2e feat-053; widened to min(2560px, 100%) by feat-103"
+      "evidence": "index.css .app.report grouped with .app.has-results width/padding + panel density; e2e feat-053; spans the whole viewport (no cap, no side gutter) since feat-103"
     },
     {
       "id": "feat-054",
@@ -1382,7 +1382,7 @@
     {
       "id": "feat-103",
       "name": "Results toolbar in the logo row; results width sized for full tables",
-      "description": "Results page: the Choose files / Add files / Choose folder / Paste (+ Export HTML, file name) toolbar moves into the top logo row instead of a separate card below it, saving vertical space. The .app.has-results (and .app.report) shell uses the viewport width (capped at 2560px instead of 1440px) and tables fill their panel, wrapping long text cells instead of growing past it, so all columns show on one screen; the GC event grid sizes its 9 columns by content above small minimums.",
+      "description": "Results page: the Choose files / Add files / Choose folder / Paste (+ Export HTML, file name) toolbar moves into the top logo row instead of a separate card below it, saving vertical space. The .app.has-results (and .app.report) shell spans the whole viewport (no max-width, no side gutter) so tables show their columns on one line; table cells never wrap (tables keep their natural width and scroll only when wider than the panel); the GC event grid sizes its 9 columns by content above small minimums.",
       "dependencies": [
         "feat-043",
         "feat-044",
@@ -1392,11 +1392,11 @@
       "status": "done",
       "acceptance": [
         "With results showing, the workspace toolbar sits in the logo row between the brand and the header icons (no separate toolbar card); the file name shrinks first; on screens ≤ 960px the toolbar takes its own row",
-        ".app.has-results / .app.report max-width min(2560px, 100%); .table-scroll tables are width 100% and wrap long cells; heap object cells keep table layout",
+        ".app.has-results / .app.report max-width none, side padding 0 (header keeps 0.75rem); .table-scroll tables max-content (cells on one line); heap object cells keep table layout",
         "All GC event columns visible without horizontal scroll at 1280 / 1440 / 1920px (cells ellipsize with full text in the title)",
         "./init.sh green; e2e FEATURE_CHECKS for feat-103"
       ],
-      "evidence": "App.tsx: workspace-toolbar inside .app-header-row; index.css: flat toolbar, compact buttons, .dump-filename flex 1 1 0 / min 4rem, ≤ 960px own row; .app.has-results,.app.report max-width min(2560px, 100%); .table-scroll > table width 100%; .heap-dom-object flex row moved to inner .heap-dom-object-line (min 12rem, was 22rem on the td); GcEventTable columnTemplate (--gc-cols, minmax(min, content em)), titles on cause / old / CPU. Headless Chrome (vite preview, puppeteer-core): content starts at 75px instead of 150px (GC view 143 vs 219) at 1280 / 1440 / 1920; header 51px in all 8 locales at ≥ 1280px (≥ 1024px except ja / fr / pt / nl at 961px, which wrap to 74–78px), no header overflow; real inputs (deadlock_real_jstack.txt, corpus-100m.hprof, local JDK 8 gc.log) and the 3 samples: no table scrolls horizontally at 1280 / 1440 / 1920 (GC events were 1416px in a 976 / 1134px panel; sample heap thread table 1128 / 976px); results panel width at 1920px 1614px (was 1134px)."
+      "evidence": "App.tsx: workspace-toolbar inside .app-header-row; index.css: flat toolbar, compact buttons, .dump-filename flex 1 1 0 / min 4rem, ≤ 960px own row; .app.has-results,.app.report max-width none, padding 0.75rem 0 2.25rem (header padding-inline 0.75rem); .table-scroll > table stays max-content (cells on one line); .heap-dom-object flex row moved to inner .heap-dom-object-line (min 12rem, was 22rem on the td); GcEventTable columnTemplate (--gc-cols, minmax(min, content em)), titles on cause / old / CPU. Headless Chrome (vite preview, puppeteer-core): content starts at 75px instead of 150px (GC view 143 vs 219) at 1280 / 1440 / 1920; header 51px in all 8 locales at ≥ 1280px (≥ 1024px except ja / fr / pt / nl at 961px, which wrap to 74–78px), no header overflow; real inputs (deadlock_real_jstack.txt, corpus-100m.hprof, local JDK 8 gc.log) and the 3 samples: no table scrolls horizontally at 1280 / 1440 / 1920 (GC events were 1416px in a 976 / 1134px panel; sample heap thread table 1128 / 976px); panel width 1014 / 1174 / 1654px at 1280 / 1440 / 1920 (was 976 / 1134 / 1134px), document never wider than the viewport at 1280 / 1920 (the 700px thread view overflows as before: 803px, was 815px)."
     }
   ]
 }

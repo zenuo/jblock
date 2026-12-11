@@ -43,14 +43,13 @@ body {
   position: relative;
 }
 
-/* Results workspace + HTML export: use the viewport width (less side gutter
-   than the home shell) so wide tables show all their columns on one screen;
-   capped only on ultra-wide monitors. Keep both in sync (feat-051 / feat-053 /
-   feat-103). */
+/* Results workspace + HTML export: the whole viewport width, no side gutter
+   and no cap, so wide tables show their columns on one line. Keep both in
+   sync (feat-051 / feat-053 / feat-103). */
 .app.has-results,
 .app.report {
-  max-width: min(2560px, 100%);
-  padding: 0.75rem clamp(0.75rem, 1.5vw, 1.25rem) 2.25rem;
+  max-width: none;
+  padding: 0.75rem 0 2.25rem;
 }
 
 /* Export stacks panels directly (no .results wrapper). */
@@ -62,9 +61,8 @@ body {
 
 .app.has-results .app-header,
 .app.report .app-header {
-  margin-bottom: var(--space-2);
-  padding-top: 0.4rem;
-  padding-bottom: 0.45rem;
+  margin: 0 0 var(--space-2);
+  padding: 0.4rem 0.75rem 0.45rem;
 }
 
 .app.has-results .app-header {
@@ -764,11 +762,11 @@ table {
   overscroll-behavior-x: contain;
 }
 
-/* Tables fill the panel and wrap long text cells (class / thread names, locks)
-   so every column stays on screen; only a table whose columns cannot shrink
-   that far scrolls instead of being clipped by the panel. */
+/* Cells stay on one line: a table at least fills the panel and grows to its
+   natural width, scrolling instead of being clipped by the panel. */
 .table-scroll > table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
 }
 
 .threads-table {
@@ -777,10 +775,11 @@ table {
   min-width: 0;
 }
 
-/* In export / scroll containers, size columns by content and wrap long cells. */
+/* In export / scroll containers, prefer natural width so overflow can scroll. */
 .table-scroll > .threads-table {
   table-layout: auto;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
 }
 
 .table-scroll > .threads-table th,
