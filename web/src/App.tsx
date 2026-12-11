@@ -27,6 +27,7 @@ import {
 import { chooseHeapEngine, suggestWasm64, supportsMemory64, WASM64_BUDGET, type HeapEngine } from "./heapEngine";
 import { formatBytes } from "./heapFormat";
 import HeapResults from "./HeapResults";
+import { parseHeapReport, reportCommand, type HeapBackend } from "./heapReport";
 import type { HeapAnalysis, HeapSummary } from "./heapTypes";
 import HelpModal, { HelpButton } from "./HelpModal";
 import { useI18n } from "./i18n";
@@ -92,6 +93,10 @@ export default function App() {
   const [heapEngine, setHeapEngine] = useState<HeapEngine>("wasm32");
   const [heapAnalysisError, setHeapAnalysisError] = useState<string | null>(null);
   const [heapNotOpened, setHeapNotOpened] = useState<string[]>([]);
+  // feat-102: a heap report of the jblock CLI instead of a dump analyzed here.
+  const [heapReport, setHeapReport] = useState<{ backend: HeapBackend; generator: string } | null>(null);
+  /** Name of the dump being read, for the CLI command offered when the worker dies. */
+  const heapNameRef = useRef("heap.hprof");
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -158,6 +163,7 @@ export default function App() {
 
   const clearHeap = useCallback(() => {
     setHeapSummary(null);
+    setHeapReport(null);
     setHeapName("");
     setHeapNotOpened([]);
     setHeapAnalysis(null);
@@ -175,7 +181,7 @@ export default function App() {
       }
       if (e instanceof HeapWorkerCrashed) {
         clearHeap();
-        setError(t("heap.crashed"));
+        setError(`${t("heap.crashed")} ${t("heap.analysis.reportHint")} ${reportCommand(heapNameRef.current)}`);
         return true;
       }
       return false;
@@ -251,6 +257,7 @@ export default function App() {
       const real = asFile(file);
       if (!real) return;
       setError(null);
+      heapNameRef.current = displayName(file);
       // Opening replaces the worker's session, so the old summary goes too.
       clearHeap();
       // `?heapEngine=wasm32|wasm64` forces an engine (tests); else pick by size (feat-095).
@@ -298,6 +305,28 @@ export default function App() {
     [clearHeap, heapFailure, onHeapProgress, t],
   );
 
+  /** Open a heap report of the jblock CLI (feat-102): no worker, the report's rows. */
+  const openHeapReport = useCallback(
+    async (file: FileLike, notOpened: string[]) => {
+      setError(null);
+      cancelHeap();
+      clearHeap();
+      const report = parseHeapReport(await file.text());
+      if (!report) {
+        setError(t("heap.report.invalid", { name: displayName(file) }));
+        return;
+      }
+      setHeapSummary(report.summary);
+      setHeapAnalysis(report.analysis);
+      setHeapName(displayName(file));
+      setHeapNotOpened(notOpened);
+      setHeapFile(null);
+      setHeapReport({ backend: report.backend, generator: report.generator });
+      setView("heap");
+    },
+    [clearHeap, t],
+  );
+
   /** Re-run the dominator tree with another unreachable-objects setting (U3). */
   const reanalyzeHeap = useCallback(
     async (keepUnreachable: boolean) => {
@@ -340,11 +369,11 @@ export default function App() {
       try {
         // Heap dumps are binary and huge: detect them first and stream them in
         // the heap worker; never read them as text (feat-090).
-        const { heap, rest } = await splitHeapFiles(files);
+        const { heap, reports, rest } = await splitHeapFiles(files);
         if (rest.length > 0) {
           const batch = await readImportBatch(rest);
           const next = opts.append ? appendItems(items, batch.items) : batch.items;
-          await runImport(next, batch.skipped, { keepHeap: opts.append || heap.length > 0 });
+          await runImport(next, batch.skipped, { keepHeap: opts.append || heap.length + reports.length > 0 });
           // After runImport, which clears errors when it starts.
           if (batch.gzipFailed.length > 0) {
             setError(t("app.gzipUnsupported", { names: batch.gzipFailed.join(", ") }));
@@ -352,8 +381,12 @@ export default function App() {
         } else if (!opts.append) {
           clearTextResults();
         }
+        // One heap view at a time: a dump wins over a report.
+        const notOpened = [...heap, ...reports].slice(1).map(displayName);
         if (heap.length > 0) {
-          await runHeap(heap[0], heap.slice(1).map(displayName));
+          await runHeap(heap[0], notOpened);
+        } else if (reports.length > 0) {
+          await openHeapReport(reports[0], notOpened);
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -361,7 +394,7 @@ export default function App() {
         setBusyPhase(null);
       }
     },
-    [items, runImport, runHeap, clearTextResults, wasmReady, t],
+    [items, runImport, runHeap, openHeapReport, clearTextResults, wasmReady, t],
   );
 
   const analyzeClipboardText = useCallback(
@@ -808,9 +841,10 @@ export default function App() {
           name={heapName}
           analysis={heapAnalysis}
           analysisError={heapAnalysisError}
-          onReanalyze={(keep) => void reanalyzeHeap(keep)}
+          onReanalyze={heapReport ? undefined : (keep) => void reanalyzeHeap(keep)}
           busy={busy}
           engine={heapEngine}
+          report={heapReport}
           onUseWasm64={
             heapFile &&
             suggestWasm64({

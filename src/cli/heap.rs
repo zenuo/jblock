@@ -15,12 +15,15 @@ use jblock_heap::report::{
     analysis_summary, dominator_page, path_to_root, retained_by_class, AnalysisSummary, ObjectRow, PathStep, RetainedRow,
 };
 use jblock_heap::source::{BlockCache, FileSource, ReadAt};
-use jblock_heap::suspects::{leak_suspects, SuspectKind, SuspectsReport, DEFAULT_THRESHOLD_PERCENT};
+use jblock_heap::suspects::{leak_suspects, StackReason, SuspectKind, SuspectStack, SuspectsReport, DEFAULT_THRESHOLD_PERCENT, FULL_STACK_SUSPECTS};
 use jblock_heap::threadleaks::{thread_leaks, ExecutorKind, ThreadLeakReport};
 use jblock_heap::threads::{thread_details, thread_overview, ThreadDetails, ThreadRow};
 use jblock_heap::summary::{HeapSummary, SummaryBuilder, SummaryOptions};
 
 use super::{CliExit, CliOptions, OutputFormat, Section, Style};
+
+/// Dominator / retained rows in JSON output unless `-n` says otherwise.
+const JSON_ROWS: usize = 200;
 
 /// Read size for the streaming scan (S2: 16 MiB chunks, feat-087).
 const CHUNK: usize = 16 << 20;
@@ -87,9 +90,21 @@ pub struct HeapAnalysis {
     pub suspects: SuspectsReport,
     /// Thread-leak analysis (feat-100).
     pub thread_leaks: ThreadLeakReport,
-    /// Frames with their locals for the shown threads (`-v` only).
+    /// Frames with their locals: every thread in JSON, the shown ones with `-v`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thread_details: Vec<ThreadDetails>,
+}
+
+/// One dump in `-j` output, fields in this order: the web page recognizes a
+/// heap report (feat-102) by `generator` and `version` at the start.
+#[derive(serde::Serialize)]
+struct HeapJson<'a> {
+    generator: &'a str,
+    #[serde(flatten)]
+    summary: &'a HeapSummary,
+    compressed: Option<&'a GzInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    analysis: Option<&'a HeapAnalysis>,
 }
 
 #[derive(serde::Serialize)]
@@ -138,7 +153,10 @@ pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts:
     .map_err(|e| e.to_string())?;
     let dt = compute_dominators(&ix, AnalysisOptions { keep_unreachable: opts.keep_unreachable }).map_err(|e| e.to_string())?;
     let mut src = random_access(path, storage, summary.file_bytes);
-    let limit = opts.limit.unwrap_or(20) as u32;
+    // JSON is also the web page's report format for dumps too big for the
+    // browser: more rows by default, and every thread's frames.
+    let json = opts.output == OutputFormat::Json;
+    let limit = opts.limit.unwrap_or(if json { JSON_ROWS } else { 20 }) as u32;
     let dominators = dominator_page(&ix, &dt, reborrow(&mut src), None, 0, limit).rows;
     let retained = retained_by_class(&ix, &dt).into_iter().take(limit as usize).collect();
     let path_result = opts.heap_path.as_deref().map(|raw| PathResult {
@@ -154,7 +172,9 @@ pub fn analyze_file(path: &Path, storage: &Storage, summary: &HeapSummary, opts:
         }
     }
     let threads = thread_overview(&ix, &dt, reborrow(&mut src));
-    let thread_details = if opts.verbose {
+    let thread_details = if json {
+        threads.iter().map(|t| thread_details(&ix, &dt, reborrow(&mut src), t.index)).collect()
+    } else if opts.verbose {
         threads.iter().take(opts.limit.unwrap_or(usize::MAX)).map(|t| thread_details(&ix, &dt, reborrow(&mut src), t.index)).collect()
     } else {
         Vec::new()
@@ -252,15 +272,10 @@ pub fn run_heap<W: Write, E: Write>(opts: &CliOptions, out: &mut W, err: &mut E)
     }
     let written = match opts.output {
         OutputFormat::Json => {
-            let docs: Vec<serde_json::Value> = summaries
+            let generator = format!("jblock {}", env!("CARGO_PKG_VERSION"));
+            let docs: Vec<HeapJson> = summaries
                 .iter()
-                .map(|(_, s, _, a)| {
-                    let mut v = serde_json::to_value(s).unwrap_or_default();
-                    if let (Some(obj), Some(a)) = (v.as_object_mut(), a) {
-                        obj.insert("analysis".into(), serde_json::to_value(a).unwrap_or_default());
-                    }
-                    v
-                })
+                .map(|(_, s, gz, a)| HeapJson { generator: &generator, summary: s, compressed: gz.as_ref(), analysis: a.as_ref() })
                 .collect();
             let r = if docs.len() == 1 {
                 serde_json::to_writer_pretty(&mut *out, &docs[0])
@@ -374,13 +389,15 @@ fn render_thread_overview(o: &mut String, a: &HeapAnalysis, opts: &CliOptions, s
         a.threads.len(),
         if opts.verbose { "" } else { "  (-v: frames with their local variables)" }
     );
-    *o += &format!("  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  Name\n", "Retained", "Shallow", "Largest local", "State", "Daemon");
+    let total = a.summary.total_bytes;
+    *o += &format!("  {:>6}  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  Name\n", "%", "Retained", "Shallow", "Largest local", "State", "Daemon");
     for t in &a.threads[..shown] {
         let state = t.state.map_or("—".to_string(), |s| kebab(&s).replace('-', "_").to_uppercase());
         let name = t.name.clone().unwrap_or_else(|| "?".into());
         let root = if t.serial.is_none() { "  (no thread root)" } else { "" };
         *o += &format!(
-            "  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  {name}  0x{:x}{root}\n",
+            "  {:>5.1}%  {:>10}  {:>8}  {:>13}  {:<13}  {:<6}  {name}  0x{:x}{root}\n",
+            pct(t.retained_bytes, total),
             fmt_bytes(t.retained_bytes),
             fmt_bytes(t.shallow_bytes),
             if t.max_local_retained > 0 { fmt_bytes(t.max_local_retained) } else { "—".into() },
@@ -400,30 +417,32 @@ fn render_thread_overview(o: &mut String, a: &HeapAnalysis, opts: &CliOptions, s
                 *o += &format!("      at {}.{}({})\n", fr.class_name, fr.method, frame_location(fr));
             }
             for l in &f.locals {
-                *o += &format!(
-                    "          <{}> {}  0x{:x}  retained {}\n",
-                    local_kind(l.kind),
-                    object_label(&l.object),
-                    l.object.object_id,
-                    fmt_bytes(l.object.retained_bytes)
-                );
+                *o += &local_line(l, total, "          ");
             }
         }
         for l in &d.other_locals {
-            *o += &format!("      <{}> {}  0x{:x}  retained {}\n", local_kind(l.kind), object_label(&l.object), l.object.object_id, fmt_bytes(l.object.retained_bytes));
+            *o += &local_line(l, total, "      ");
         }
     }
 }
 
-/// One line per hop of a path from a GC root (root first).
-fn render_path_steps(o: &mut String, steps: &[PathStep], indent: &str) {
+/// `12.34%`, right-aligned for the metric columns on the left.
+fn share(part: u64, total: u64) -> String {
+    format!("{:.2}%", pct(part, total))
+}
+
+/// One line per hop of a path from a GC root (root first); retained size and
+/// share of the heap on the left, the reference chain indented after them.
+fn render_path_steps(o: &mut String, steps: &[PathStep], total: u64, indent: &str) {
     for (k, st) in steps.iter().enumerate() {
-        let obj = format!("{}  0x{:x}  (retained {})", object_label(&st.object), st.object.object_id, fmt_bytes(st.object.retained_bytes));
+        let r = st.object.retained_bytes;
+        let obj = format!("{}  0x{:x}", object_label(&st.object), st.object.object_id);
+        let metrics = format!("{indent}{:>7}  {:>9}  ", share(r, total), fmt_bytes(r));
         if k == 0 {
             let kinds: Vec<String> = st.root_kinds.iter().map(kebab).collect();
-            *o += &format!("{indent}[{}] {obj}\n", kinds.join(", "));
+            *o += &format!("{metrics}[{}] {obj}\n", kinds.join(", "));
         } else {
-            *o += &format!("{indent}{}↳ {} → {obj}\n", " ".repeat(k.min(12)), st.via.as_deref().unwrap_or("?"));
+            *o += &format!("{metrics}{}↳ {} → {obj}\n", " ".repeat(k.min(12)), st.via.as_deref().unwrap_or("?"));
         }
     }
 }
@@ -436,7 +455,57 @@ fn pct(part: u64, total: u64) -> f64 {
     }
 }
 
-/// Leak Suspects, as in Eclipse MAT's report: one paragraph per suspect.
+/// A stack local: share and retained size first.
+fn local_line(l: &jblock_heap::threads::LocalRow, total: u64, indent: &str) -> String {
+    format!(
+        "{indent}{:>7}  {:>9}  <{}> {}  0x{:x}\n",
+        share(l.object.retained_bytes, total),
+        fmt_bytes(l.object.retained_bytes),
+        local_kind(l.kind),
+        object_label(&l.object),
+        l.object.object_id
+    )
+}
+
+/// Why a stack is shown with a suspect.
+fn stack_reason(r: StackReason) -> &'static str {
+    match r {
+        StackReason::Suspect => "the suspect thread",
+        StackReason::Path => "on the path from a GC root",
+        StackReason::Local => "a local variable refers to the suspect",
+    }
+}
+
+/// A thread's complete stack under a suspect; `▶` marks frames holding it.
+fn render_suspect_stack(o: &mut String, st: &SuspectStack, total: u64, style: &Style) {
+    let t = &st.thread;
+    *o += &format!(
+        "     {} {} 0x{:x} ({}) · {} frame(s){}\n",
+        style.bold("stack of"),
+        t.name.as_deref().unwrap_or("?"),
+        t.object_id,
+        stack_reason(st.reason),
+        st.frames.len(),
+        if st.marked.is_empty() { String::new() } else { format!(" · ▶ {} frame(s) hold the suspect", st.marked.len()) }
+    );
+    if st.frames.is_empty() {
+        *o += "       (no stack trace: the thread is not running)\n";
+    }
+    for f in &st.frames {
+        let mark = if st.marked.contains(&f.depth) { "▶" } else { " " };
+        let at = f.frame.as_ref().map_or("?".to_string(), |fr| format!("{}.{}({})", fr.class_name, fr.method, frame_location(fr)));
+        *o += &format!("     {mark} at {at}\n");
+        for l in &f.locals {
+            *o += &local_line(l, total, "         ");
+        }
+    }
+    for l in &st.other_locals {
+        *o += &local_line(l, total, "       ");
+    }
+}
+
+/// Leak Suspects, as in Eclipse MAT's report: one paragraph per suspect, the
+/// share and size first; the largest suspects with complete thread stacks.
 fn render_suspects(o: &mut String, r: &SuspectsReport, style: &Style) {
     *o += &format!(
         "\n{}  {} retaining more than {}% of the heap ({})\n",
@@ -451,51 +520,51 @@ fn render_suspects(o: &mut String, r: &SuspectsReport, style: &Style) {
     let total = r.total_bytes;
     for (n, s) in r.suspects.iter().enumerate() {
         let loader = s.loader.as_ref().map_or("<bootstrap>".to_string(), |l| format!("{} 0x{:x}", l.class_name, l.object_id));
-        let size = format!("{} ({:.2}%)", fmt_bytes(s.retained_bytes), pct(s.retained_bytes, total));
-        let head = match s.kind {
-            SuspectKind::Class => format!("{} instances of {}, loaded by {loader}, retain {size}", group(s.count), s.class_name),
+        let what = match s.kind {
+            SuspectKind::Class => format!("{} instances of {}, loaded by {loader}", group(s.count), s.class_name),
             SuspectKind::Thread => format!(
-                "thread {} ({} 0x{:x}) retains {size} with its local variables",
+                "thread {} ({} 0x{:x}) with its local variables",
                 s.thread.as_ref().and_then(|t| t.thread.name.as_deref()).unwrap_or("?"),
                 s.class_name,
                 s.subject.object_id
             ),
-            SuspectKind::Object => format!("{}  0x{:x}, loaded by {loader}, retains {size}", object_label(&s.subject), s.subject.object_id),
+            SuspectKind::Object => format!("{}  0x{:x}, loaded by {loader}", object_label(&s.subject), s.subject.object_id),
         };
-        *o += &format!("\n  {} {head}\n", style.bold(&format!("{}.", n + 1)));
+        let head = format!("{}. {:>7}  {:>9}", n + 1, share(s.retained_bytes, total), fmt_bytes(s.retained_bytes));
+        *o += &format!("\n  {}  {what}\n", style.bold(&head));
         if let Some(a) = &s.accumulation {
             let verb = if s.kind == SuspectKind::Class { "most are referenced from" } else { "accumulated in" };
             *o += &format!(
-                "     {verb} {}  0x{:x}  (retained {}, {:.2}%)\n",
-                object_label(a),
-                a.object_id,
+                "     {verb}  {}  {}  {}  0x{:x}\n",
+                share(a.retained_bytes, total),
                 fmt_bytes(a.retained_bytes),
-                pct(a.retained_bytes, total)
+                object_label(a),
+                a.object_id
             );
         }
         if !s.consumers.is_empty() {
-            let top: Vec<String> = s.consumers.iter().take(3).map(|c| format!("{} ×{} {}", c.class_name, group(c.objects), fmt_bytes(c.shallow_bytes))).collect();
-            *o += &format!("     holds {}\n", top.join(" · "));
+            let top: Vec<String> = s.consumers.iter().take(3).map(|c| format!("{} {} ×{}", fmt_bytes(c.shallow_bytes), c.class_name, group(c.objects))).collect();
+            *o += &format!("     holds  {}\n", top.join(" · "));
         }
-        if let Some(t) = &s.thread {
+        if !s.stacks.is_empty() {
+            for st in &s.stacks {
+                render_suspect_stack(o, st, total, style);
+            }
+        } else if let Some(t) = &s.thread {
             for f in &t.frames {
                 if let Some(fr) = &f.frame {
                     *o += &format!("     at {}.{}({})\n", fr.class_name, fr.method, frame_location(fr));
                 }
                 for l in &f.locals {
-                    *o += &format!(
-                        "         <{}> {}  0x{:x}  retained {}\n",
-                        local_kind(l.kind),
-                        object_label(&l.object),
-                        l.object.object_id,
-                        fmt_bytes(l.object.retained_bytes)
-                    );
+                    *o += &local_line(l, total, "         ");
                 }
             }
+        } else if n < FULL_STACK_SUSPECTS {
+            *o += "     no thread stack refers to it: see the path from a GC root\n";
         }
         if !s.path.is_empty() {
             *o += "     path from a GC root:\n";
-            render_path_steps(o, &s.path, "       ");
+            render_path_steps(o, &s.path, total, "       ");
         }
     }
 }
@@ -541,7 +610,17 @@ fn render_thread_leaks(o: &mut String, r: &ThreadLeakReport, opts: &CliOptions, 
     }
     for f in &r.findings {
         let (title, fix) = thread_rule_text(&f.rule);
-        *o += &format!("  {} {} {:<8} {title}\n      {}\n", style.sev_mark(&f.severity), f.rule, f.severity, humanize_heap_detail(&f.detail));
+        // Share of the heap and retained size first, when the rule has them.
+        let kv = |key: &str| f.detail.split(';').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| v.to_string());
+        let share = kv("share_pct").map_or(String::new(), |v| format!("{v}%"));
+        let bytes = kv("bytes").and_then(|v| v.parse().ok()).map_or(String::new(), fmt_bytes);
+        *o += &format!(
+            "  {} {} {:<8} {share:>7}  {bytes:>9}  {title}\n      {}\n",
+            style.sev_mark(&f.severity),
+            f.rule,
+            f.severity,
+            humanize_heap_detail(&f.detail)
+        );
         if !f.threads.is_empty() {
             *o += &format!("      threads: {}\n", f.threads.join(", "));
         }
@@ -549,16 +628,16 @@ fn render_thread_leaks(o: &mut String, r: &ThreadLeakReport, opts: &CliOptions, 
     }
     if !r.templates.is_empty() {
         *o += &format!("\n  {}\n", style.bold("Thread name templates"));
-        *o += &format!("  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  {:>10}  Template\n", "Threads", "Idle", "Pools", "Executors", "Orphaned", "Retained");
+        *o += &format!("  {:>10}  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  Template\n", "Retained", "Threads", "Idle", "Pools", "Executors", "Orphaned");
         for t in r.templates.iter().take(limit) {
             *o += &format!(
-                "  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  {:>10}  {}\n",
+                "  {:>10}  {:>7}  {:>5}  {:>5}  {:>9}  {:>8}  {}\n",
+                fmt_bytes(t.retained_bytes),
                 t.threads,
                 t.idle,
                 t.first_numbers,
                 t.executors,
                 t.orphaned_executors,
-                fmt_bytes(t.retained_bytes),
                 t.template
             );
         }
@@ -573,14 +652,14 @@ fn render_thread_leaks(o: &mut String, r: &ThreadLeakReport, opts: &CliOptions, 
                 ExecutorKind::Timer => "timer",
             };
             *o += &format!(
-                "  {:<9} {:<11} {}  0x{:x}  {} worker(s) {}  retained {}{}\n",
+                "  {:>10}  {:<8}  {:<11}  {} worker(s)  {}  0x{:x}  {}{}\n",
+                fmt_bytes(e.workers_retained_bytes),
                 if e.orphaned { "ORPHANED" } else { "" },
                 kind,
+                e.workers,
                 e.executor.class_name,
                 e.executor.object_id,
-                e.workers,
                 e.worker_names.join(", "),
-                fmt_bytes(e.workers_retained_bytes),
                 e.thread_factory.as_deref().map_or(String::new(), |f| format!("  factory {f}"))
             );
         }
@@ -613,10 +692,10 @@ fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style
     let s = &a.summary;
     if sections.contains(&Section::Retained) && !a.retained.is_empty() {
         *o += &format!("\n{}  top {} by retained size (no double counting within a class)\n", style.bold("RETAINED BY CLASS"), a.retained.len());
-        *o += &format!("  {:>12}  {:>10}  {:>10}  {:>6}  Class\n", "Objects", "Shallow", "Retained", "%");
+        *o += &format!("  {:>6}  {:>10}  {:>10}  {:>12}  Class\n", "%", "Retained", "Shallow", "Objects");
         for r in &a.retained {
-            let pct = if s.total_bytes > 0 { 100.0 * r.retained_bytes as f64 / s.total_bytes as f64 } else { 0.0 };
-            *o += &format!("  {:>12}  {:>10}  {:>10}  {:>5.1}%  {}\n", group(r.count), fmt_bytes(r.shallow_bytes), fmt_bytes(r.retained_bytes), pct, r.class_name);
+            let pct = pct(r.retained_bytes, s.total_bytes);
+            *o += &format!("  {:>5.1}%  {:>10}  {:>10}  {:>12}  {}\n", pct, fmt_bytes(r.retained_bytes), fmt_bytes(r.shallow_bytes), group(r.count), r.class_name);
         }
     }
     if sections.contains(&Section::Dominators) {
@@ -632,14 +711,13 @@ fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style
             group(s.top_level as u64),
             fmt_bytes(s.total_bytes)
         );
-        *o += &format!("  {:>10}  {:>10}  {:>6}  {:>9}  Object\n", "Retained", "Shallow", "%", "Children");
+        *o += &format!("  {:>6}  {:>10}  {:>10}  {:>9}  Object\n", "%", "Retained", "Shallow", "Children");
         for r in &a.dominators {
-            let pct = if s.total_bytes > 0 { 100.0 * r.retained_bytes as f64 / s.total_bytes as f64 } else { 0.0 };
             *o += &format!(
-                "  {:>10}  {:>10}  {:>5.1}%  {:>9}  {}  0x{:x}\n",
+                "  {:>5.1}%  {:>10}  {:>10}  {:>9}  {}  0x{:x}\n",
+                pct(r.retained_bytes, s.total_bytes),
                 fmt_bytes(r.retained_bytes),
                 fmt_bytes(r.shallow_bytes),
-                pct,
                 group(r.children as u64),
                 object_label(r),
                 r.object_id
@@ -650,7 +728,7 @@ fn render_analysis(o: &mut String, a: &HeapAnalysis, sections: &[Section], style
         *o += &format!("\n{}  {}\n", style.bold("PATH TO GC ROOT"), p.object);
         match &p.steps {
             None => *o += "  not in the dump, or not reachable from a GC root\n",
-            Some(steps) => render_path_steps(o, steps, "  "),
+            Some(steps) => render_path_steps(o, steps, s.total_bytes, "  "),
         }
     }
 }
@@ -727,10 +805,9 @@ pub fn render_heap_text(
     if sections.contains(&Section::Histogram) {
         let n = opts.limit.unwrap_or(20).min(s.histogram.len());
         o += &format!("\n{}  top {n} of {} by shallow size\n", style.bold("CLASS HISTOGRAM"), group(s.histogram.len() as u64));
-        o += &format!("  {:>12}  {:>10}  {:>6}  Class\n", "Instances", "Shallow", "%");
+        o += &format!("  {:>6}  {:>10}  {:>12}  Class\n", "%", "Shallow", "Instances");
         for r in &s.histogram[..n] {
-            let pct = if s.totals.shallow_bytes > 0 { 100.0 * r.shallow_bytes as f64 / s.totals.shallow_bytes as f64 } else { 0.0 };
-            o += &format!("  {:>12}  {:>10}  {:>5.1}%  {}\n", group(r.count), fmt_bytes(r.shallow_bytes), pct, r.class_name);
+            o += &format!("  {:>5.1}%  {:>10}  {:>12}  {}\n", pct(r.shallow_bytes, s.totals.shallow_bytes), fmt_bytes(r.shallow_bytes), group(r.count), r.class_name);
         }
     }
 
@@ -743,9 +820,16 @@ pub fn render_heap_text(
         let rows = &s.largest_arrays[..n];
         let w = rows.iter().map(|a| a.class_name.chars().count()).max().unwrap_or(5).clamp(5, 60);
         o += &format!("\n{}  top {n}\n", style.bold("LARGEST ARRAYS"));
-        o += &format!("  {:>12}  {:>10}  {:<w$}  Object\n", "Length", "Shallow", "Array");
+        o += &format!("  {:>6}  {:>10}  {:>12}  {:<w$}  Object\n", "%", "Shallow", "Length", "Array");
         for a in rows {
-            o += &format!("  {:>12}  {:>10}  {:<w$}  0x{:x}\n", group(a.length as u64), fmt_bytes(a.shallow_bytes), a.class_name, a.object_id);
+            o += &format!(
+                "  {:>5.1}%  {:>10}  {:>12}  {:<w$}  0x{:x}\n",
+                pct(a.shallow_bytes, s.totals.shallow_bytes),
+                fmt_bytes(a.shallow_bytes),
+                group(a.length as u64),
+                a.class_name,
+                a.object_id
+            );
         }
     }
 

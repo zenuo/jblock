@@ -6,6 +6,7 @@
  */
 
 import { stripBom } from "./clipboardImport.ts";
+import { isHeapReportHead, REPORT_SNIFF_BYTES } from "./heapReport.ts";
 
 /** Bytes inspected to decide whether a file is binary. */
 export const BINARY_SNIFF_BYTES = 4096;
@@ -116,15 +117,30 @@ export async function isHeapDumpFile(file: FileLike): Promise<boolean> {
   return isGzip(bytes) && (await gzipHoldsHprof(head));
 }
 
-/** Split heap dumps (streamed by the heap worker) from text inputs, keeping order. */
-export async function splitHeapFiles<T extends FileLike>(files: T[]): Promise<{ heap: T[]; rest: T[] }> {
+/** Whether a file is a heap report of the jblock CLI (`jblock heap.hprof -j`, feat-102). */
+export async function isHeapReportFile(file: FileLike): Promise<boolean> {
+  const head = new TextDecoder().decode(await file.slice(0, REPORT_SNIFF_BYTES).arrayBuffer());
+  if (!head.trimStart().replace(/^\uFEFF/, "").startsWith("{")) return false;
+  const size = (file as { size?: number }).size;
+  const tail = size != null && size > REPORT_SNIFF_BYTES ? new TextDecoder().decode(await file.slice(size - REPORT_SNIFF_BYTES).arrayBuffer()) : "";
+  return isHeapReportHead(head, tail);
+}
+
+/**
+ * Split heap dumps (streamed by the heap worker) and CLI heap reports from
+ * text inputs, keeping order.
+ */
+export async function splitHeapFiles<T extends FileLike>(files: T[]): Promise<{ heap: T[]; reports: T[]; rest: T[] }> {
   const heap: T[] = [];
+  const reports: T[] = [];
   const rest: T[] = [];
   for (const f of files) {
-    if (!isIgnoredName(displayName(f)) && (await isHeapDumpFile(f))) heap.push(f);
+    if (isIgnoredName(displayName(f))) rest.push(f);
+    else if (await isHeapDumpFile(f)) heap.push(f);
+    else if (await isHeapReportFile(f)) reports.push(f);
     else rest.push(f);
   }
-  return { heap, rest };
+  return { heap, reports, rest };
 }
 
 /** A NUL byte in the first bytes means binary; text logs never contain one. */

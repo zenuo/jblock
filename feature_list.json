@@ -1361,6 +1361,23 @@
         "Labels and hints in 8 locales"
       ],
       "evidence": "web/src/SampleMenu.tsx (menu after LanguageMenu: outside click / Escape close, role=menu, testids load-sample / load-thread-sample / load-gc-sample / load-heap-sample); App.tsx loadSample(kind) — heap entry fetches the ?url asset and goes through onFiles like a picked file; app.loadGcSample removed, app.sample{Thread,Gc,Heap}{,Hint} in 8 locales; hero no longer clips overflow unless collapsed so the menu can extend below it. Headless Chrome on the production build (vite preview): home CTA has 4 controls, each menu entry loads (thread: Deadlocks detected (1); GC: Pause timeline; heap: Leak suspects first, 40 threads, file sample-heap.hprof.gz). e2e feat-101 static checks (byte-identical fixture copy, menu wiring, 8 locales). ./init.sh exit 0."
+    },
+    {
+      "id": "feat-102",
+      "name": "Heap leak suspects for any dump size on the web; complete stacks of the top 4 suspects; metrics on the left",
+      "description": "Leak suspects: the largest 4 (FULL_STACK_SUSPECTS) carry the complete stacks of up to 3 threads involved — the suspect thread / a thread on its dominator chain, a thread on the path from a GC root, or threads whose stack locals are part of the suspect, retain it or lie below its accumulation point — with the frames holding the suspect marked (▶), in the web page and the CLI (text + JSON). Dumps the browser cannot analyze (> 3 GB without Memory64, beyond the 12 GiB wasm64 budget, worker OOM) get the CLI command `jblock <dump> -j > <dump>.json`; that JSON (generator / version first, every thread's frames) opens in the page as a heap report with the same views (report backend: no dominator subtrees, suspect paths only). CLI and web put share / size first: suspect cards, path and local rows, heap tables (histogram, retained, dominators, arrays, threads, templates, executors, ThreadLocals, HT findings), thread states and GC causes.",
+      "dependencies": [
+        "feat-095",
+        "feat-099",
+        "feat-100"
+      ],
+      "status": "done",
+      "acceptance": [
+        "A > 3 GB dump shows its leak suspects in the browser (wasm64), and through a CLI JSON report when the browser cannot analyze it",
+        "The largest 4 suspects show complete thread stacks with the holding frames marked, in the web page and the CLI",
+        "Share / size columns lead the CLI and web heap views, thread states and GC causes; 8 locales"
+      ],
+      "evidence": "crates/jblock-heap/src/suspects.rs: SuspectStack / StackReason, suspect_stacks() for the largest FULL_STACK_SUSPECTS = 4 (≤ 3 threads, memoized dominator walks); test top_suspects_carry_complete_stacks (JDK 21 / 8: jblock-holder 12 frames with level3 marked, main holding the thread, static suspect without stack, group member not marked). CLI: render_suspect_stack (all frames, ▶, locals with share/size first), metric-first tables, HT finding lines, thread-dump SUMMARY and GC causes; JSON via HeapJson (generator, version first; compressed; all thread frames; 200 rows); cli_heap_leak_suspects / cli_heap_gzip_inputs / cli_heap_text_report updated. Web: heapReport.ts (sniff head/tail, parse, report backend, queries) + HeapBackendContext in HeapResults; App opens reports from any import path; too-large banner and worker-crash error carry `jblock <dump> -j > <dump>.json`; SuspectStackView, metric-first cards / rows / tables; thread states + GC causes (page and HTML export); 8 locales. scripts/test-heap-report.mjs on tests/fixtures/heap/jdk8-threads.report.json.gz. Browser (Chrome, production build): check-102.mjs small + 4.0 GB corpus (wasm32 hint, CLI report 99.2%, wasm64 suspects after 27.1 s), no page errors. ./init.sh exit 0, e2e 102/102."
     }
   ]
 }

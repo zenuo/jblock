@@ -120,16 +120,18 @@ export function CauseBars({ causes }: { causes: CauseStat[] }) {
       ]
     : shown;
   const max = Math.max(...rows.map((r) => r.total_pause_ms), 1e-9);
+  // Share of all pause time first, then the numbers, then the cause and its bar.
+  const all = Math.max(rows.reduce((a, r) => a + r.total_pause_ms, 0), 1e-9);
   return (
     <ul className="gc-causes" data-testid="gc-causes">
       {rows.map((c) => (
         <li key={c.cause} className="gc-cause" title={t("gc.causes.tip", { max: formatMs(c.max_pause_ms) })}>
+          <span className="gc-cause-value">
+            <strong>{formatPct((100 * c.total_pause_ms) / all)}</strong> · {formatMs(c.total_pause_ms)} · {c.count}×
+          </span>
           <span className="gc-cause-name">{c.cause}</span>
           <span className="gc-cause-track">
-            <span className="gc-cause-bar" style={{ width: `${Math.max((70 * c.total_pause_ms) / max, 0.4)}%`, background: BAR_COLOR }} />
-            <span className="gc-cause-value">
-              {formatMs(c.total_pause_ms)} · {c.count}×
-            </span>
+            <span className="gc-cause-bar" style={{ width: `${Math.max((100 * c.total_pause_ms) / max, 0.4)}%`, background: BAR_COLOR }} />
           </span>
         </li>
       ))}

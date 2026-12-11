@@ -2,6 +2,55 @@
 
 ## Current State
 
+**Last Updated:** 2026-12-11
+**Active Feature:** feat-102 heap leak suspects for any dump size on the web; complete stacks of the top 4 suspects; metrics (share / size) on the left — done
+
+### What's Done
+
+- [x] Leak suspects: the largest 4 (`FULL_STACK_SUSPECTS`) carry up to 3 complete thread stacks each (suspect thread / thread on the GC-root path / threads whose locals belong to, retain or sit below the suspect), frames holding the suspect marked ▶ — Rust (`suspects.rs`), CLI text + JSON, web cards
+- [x] > 3 GB dumps on the web: wasm64 (already on Pages) analyzes the 4.0 GB / 73 M-object corpus dump in Chrome (suspects after 27 s); when the browser cannot (wasm32 only, Safari, > 12 GiB, worker OOM) the page offers `jblock <dump> -j > <dump>.json`, and that JSON opens in the page as a heap report (`heapReport.ts`: report backend for every heap view; suspects with stacks, thread leaks, threads with frames, tables)
+- [x] CLI JSON: `generator` / `version` first (struct serialization keeps order; the page sniffs the head, tail too for re-saved JSON), `compressed`, every thread's frames, 200 rows by default
+- [x] Metrics on the left: CLI suspects / path / locals / all heap tables / HT findings / thread templates / executors, thread-dump SUMMARY (share, count, state per line), GC causes table; web suspect cards (large share + size left), path / local / member rows, histogram / retained / dominators / arrays / roots / threads / templates / executors / ThreadLocals tables, thread states, GC causes (page + HTML export); suspect sentences rewritten share-first in 8 locales
+
+### What's In Progress
+
+- [ ] (none)
+
+### What's Next
+
+1. Publish: push `main` / tag — outward-facing, ask first.
+2. Local browser scripts under /tmp/jblock-browser (check-094 / check-099) assert the old column order / sentences; `check-102.mjs` is the current one.
+
+### Decisions Made
+
+- Stacks only for the largest 4 suspects (as asked) and at most 3 threads each; a thread group's member threads do not mark their own locals; the "below the accumulation point" rule is skipped when that point is a thread. Dominator walks from locals are memoized per suspect (bounded at 4096 steps).
+- A CLI report replaces the worker in the page through a `HeapBackend` context rather than a second results component: same views, report limits shown inline (no subtrees, suspect paths only, fixed threshold).
+
+### Unresolved Risks
+
+- Report mode cannot expand dominator subtrees or show paths of arbitrary objects (the page shows the `--path` command instead).
+- wasm64 is still built with `continue-on-error` in CI; if nightly breaks, Pages falls back to wasm32 + the CLI report path.
+
+## Evidence of Completion
+
+```text
+$ mise exec -- ./init.sh   # exit=0
+cargo test --workspace --features cli: 199 + 63 passed; 0 failed
+pnpm wasm / lint / typecheck / build: ok
+node scripts/e2e-features.mjs --skip-web: Summary: 102/102 features PASS
+node scripts/test-heap-report.mjs: all assertions passed
+browser (local Chrome, /tmp/jblock-browser/check-102.mjs, vite preview of the production build):
+  jdk21-threads: suspect 1 "39.5% / 4.51 MB" first, no-stack note; suspect 3 stack of jblock-holder 12 frames, ▶ level3 with 17.5% 2.00 MB byte[]; main stack; zh; tables start with "% of heap"
+  CLI report of the same dump: banner, threshold fixed, 12-frame stack, thread frames, HT01, --path hint
+  4.0 GB corpus (3,986,937,168 B, 73.3 M objects): ?heapEngine=wasm32 → too large + "jblock corpus-3072m.hprof -j > corpus-3072m.json";
+  its CLI report → suspect 99.2% / 2.83 GB; wasm64 in the page → suspects after 27.1 s; no page errors
+CLI on the 4.0 GB dump: 15.2 s, peak RSS 4.4 GiB
+```
+
+---
+
+## Previous Session (2026-12-10, sample menu)
+
 **Last Updated:** 2026-12-10 (sample menu)
 **Active Feature:** feat-101 unified Load sample menu done; before it, heap thread & leak analysis after Eclipse MAT — feat-097 … feat-100 all done (design `docs/design/heap-thread-leak-analysis.md`)
 

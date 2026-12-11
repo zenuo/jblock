@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useActiveSection } from "./activeSection";
 import { CLI_RELEASES_URL } from "./cliRelease";
 import { formatWall } from "./gcFormat";
-import { heapDominators, heapHistogram, heapPath, heapRetained, heapSuspects, heapThreadDetails, heapThreadLeaks, heapThreads } from "./heapAnalyzer";
+import { workerBackend } from "./heapAnalyzer";
+import { reportCommand, type HeapBackend } from "./heapReport";
 import type { Translate } from "./gcFindings";
 import { threadLeakText } from "./heapFindings";
 import { formatBytes, formatCount, formatObjectId, formatShare, frameLocation } from "./heapFormat";
@@ -13,6 +14,7 @@ import type {
   HistogramPage,
   HistogramSort,
   LeakSuspect,
+  LocalRow,
   ObjectPage,
   ObjectRef,
   ObjectRow,
@@ -20,10 +22,12 @@ import type {
   RetainedPage,
   RetainedSort,
   SuspectsReport,
+  SuspectStack,
   ThreadDetails,
   ThreadLeakReport,
   ThreadRow,
 } from "./heapTypes";
+import { FULL_STACK_SUSPECTS } from "./heapTypes";
 import { useI18n, type MessageKey } from "./i18n";
 import ReportNav from "./ReportNav";
 import { heapReportSections, parseSectionId, readNavCollapsed, sectionDomId, storeNavCollapsed } from "./reportNav";
@@ -41,17 +45,27 @@ interface Props {
   engine?: "wasm32" | "wasm64";
   /** Offered when the 32-bit engine is too small but the 64-bit one fits. */
   onUseWasm64?: () => void;
+  /** A CLI report (feat-102): its rows instead of the worker, and its generator. */
+  report?: { backend: HeapBackend; generator: string } | null;
 }
 
-
 const PAGE_SIZE = 50;
+
+/** Where the views get their rows: the worker, or a CLI report (feat-102). */
+const HeapBackendContext = createContext<HeapBackend>(workerBackend);
+const useHeapBackend = () => useContext(HeapBackendContext);
 const VERSION_LABEL: Record<HeapSummary["version"], string> = { v101: "1.0.1", v102: "1.0.2", v103: "1.0.3 (Android)" };
 
-function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy, onUseWasm64 }: Props) {
+function AnalysisBanner({ summary, name, analysis, analysisError, onReanalyze, busy, onUseWasm64, report }: Props) {
   const { t } = useI18n();
   if (analysis) {
     return (
       <div className="heap-analysis" data-testid="heap-analysis">
+        {report && (
+          <p className="heap-report-banner" data-testid="heap-report-banner">
+            {t("heap.report.banner", { generator: report.generator })}
+          </p>
+        )}
         <p className="heap-analysis-line">
           {t("heap.analysis.summary", {
             reachable: formatCount(analysis.reachable_objects),
@@ -87,6 +101,10 @@ function AnalysisBanner({ summary, analysis, analysisError, onReanalyze, busy, o
             {t("heap.analysis.cli")}
           </a>
         )}
+        <br />
+        <span data-testid="heap-report-hint">
+          {t("heap.analysis.reportHint")} <code>{reportCommand(name)}</code>
+        </span>
       </p>
     );
   }
@@ -124,7 +142,7 @@ function Overview(props: Props) {
         : t("heap.facts.compressedGzip", { size: formatBytes(c.compressed_bytes) }),
     ]);
   }
-  facts.push(["heap.facts.engine", t(props.engine === "wasm64" ? "heap.engine.wasm64" : "heap.engine.wasm32")]);
+  facts.push(["heap.facts.engine", t(props.report ? "heap.engine.report" : props.engine === "wasm64" ? "heap.engine.wasm64" : "heap.engine.wasm32")]);
   facts.push([
     "heap.facts.layout",
     t("heap.facts.layoutValue", {
@@ -215,6 +233,7 @@ function Histogram({ summary }: { summary: HeapSummary }) {
   const [query, setQueryFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<HistogramPage | null>(null);
+  const backend = useHeapBackend();
 
   // Debounce typing; any change of filter or sort starts at the first page.
   useEffect(() => {
@@ -227,13 +246,13 @@ function Histogram({ summary }: { summary: HeapSummary }) {
 
   useEffect(() => {
     let cancelled = false;
-    void heapHistogram({ offset, limit: PAGE_SIZE, sort, descending, filter: query }).then((p) => {
+    void backend.histogram({ offset, limit: PAGE_SIZE, sort, descending, filter: query }).then((p) => {
       if (!cancelled) setPage(p);
     });
     return () => {
       cancelled = true;
     };
-  }, [offset, sort, descending, query, summary]);
+  }, [backend, offset, sort, descending, query, summary]);
 
   const onSort = (c: HistogramSort) => {
     if (c === sort) setDescending((d) => !d);
@@ -280,21 +299,21 @@ function Histogram({ summary }: { summary: HeapSummary }) {
           <table className="heap-table" data-testid="heap-histogram-table">
             <thead>
               <tr>
+                <th className="num">{t("heap.col.pct")}</th>
+                <SortHeader label={t("heap.col.shallow")} column="shallow" sort={sort} descending={descending} onSort={onSort} numeric />
+                <SortHeader label={t("heap.col.objects")} column="count" sort={sort} descending={descending} onSort={onSort} numeric />
                 <SortHeader label={t("heap.col.class")} column="name" sort={sort} descending={descending} onSort={onSort} />
                 <th>{t("heap.col.kind")}</th>
-                <SortHeader label={t("heap.col.objects")} column="count" sort={sort} descending={descending} onSort={onSort} numeric />
-                <SortHeader label={t("heap.col.shallow")} column="shallow" sort={sort} descending={descending} onSort={onSort} numeric />
-                <th className="num">{t("heap.col.pct")}</th>
               </tr>
             </thead>
             <tbody>
               {page?.rows.map((r) => (
                 <tr key={`${r.kind}:${r.class_id}:${r.class_name}`}>
+                  <td className="num heap-share">{formatShare(r.shallow_bytes, heapBytes)}</td>
+                  <td className="num">{formatBytes(r.shallow_bytes)}</td>
+                  <td className="num">{formatCount(r.count)}</td>
                   <td className="mono heap-class">{r.class_name}</td>
                   <td className="heap-kind">{t(`heap.kind.${r.kind}` as MessageKey)}</td>
-                  <td className="num">{formatCount(r.count)}</td>
-                  <td className="num">{formatBytes(r.shallow_bytes)}</td>
-                  <td className="num">{formatShare(r.shallow_bytes, heapBytes)}</td>
                 </tr>
               ))}
             </tbody>
@@ -337,20 +356,20 @@ function Arrays({ summary }: { summary: HeapSummary }) {
         <table className="heap-table">
           <thead>
             <tr>
-              <th>{t("heap.col.class")}</th>
-              <th className="num">{t("heap.col.length")}</th>
-              <th className="num">{t("heap.col.shallow")}</th>
               <th className="num">{t("heap.col.pct")}</th>
+              <th className="num">{t("heap.col.shallow")}</th>
+              <th className="num">{t("heap.col.length")}</th>
+              <th>{t("heap.col.class")}</th>
               <th>{t("heap.col.object")}</th>
             </tr>
           </thead>
           <tbody>
             {summary.largest_arrays.map((a) => (
               <tr key={a.object_id}>
-                <td className="mono heap-class">{a.class_name}</td>
-                <td className="num">{formatCount(a.length)}</td>
+                <td className="num heap-share">{formatShare(a.shallow_bytes, summary.totals.shallow_bytes)}</td>
                 <td className="num">{formatBytes(a.shallow_bytes)}</td>
-                <td className="num">{formatShare(a.shallow_bytes, summary.totals.shallow_bytes)}</td>
+                <td className="num">{formatCount(a.length)}</td>
+                <td className="mono heap-class">{a.class_name}</td>
                 <td className="mono">{formatObjectId(a.object_id)}</td>
               </tr>
             ))}
@@ -370,15 +389,15 @@ function Roots({ summary }: { summary: HeapSummary }) {
       <table className="heap-table heap-roots-table">
         <thead>
           <tr>
-            <th>{t("heap.col.root")}</th>
             <th className="num">{t("heap.col.count")}</th>
+            <th>{t("heap.col.root")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.kind}>
-              <td className="mono">{r.kind}</td>
               <td className="num">{formatCount(r.count)}</td>
+              <td className="mono">{r.kind}</td>
             </tr>
           ))}
         </tbody>
@@ -401,6 +420,7 @@ function RetainedTable({ analysis }: { analysis: HeapAnalysis }) {
   const [query, setQueryFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<RetainedPage | null>(null);
+  const backend = useHeapBackend();
   useEffect(() => {
     const id = window.setTimeout(() => {
       setQueryFilter(filter);
@@ -410,13 +430,13 @@ function RetainedTable({ analysis }: { analysis: HeapAnalysis }) {
   }, [filter]);
   useEffect(() => {
     let cancelled = false;
-    void heapRetained({ offset, limit: PAGE_SIZE, sort, descending, filter: query }).then((p) => {
+    void backend.retained({ offset, limit: PAGE_SIZE, sort, descending, filter: query }).then((p) => {
       if (!cancelled) setPage(p);
     });
     return () => {
       cancelled = true;
     };
-  }, [offset, sort, descending, query, analysis]);
+  }, [backend, offset, sort, descending, query, analysis]);
   const onSort = (c: RetainedSort) => {
     if (c === sort) setDescending((d) => !d);
     else {
@@ -458,23 +478,23 @@ function RetainedTable({ analysis }: { analysis: HeapAnalysis }) {
         <table className="heap-table" data-testid="heap-retained-table">
           <thead>
             <tr>
+              <th className="num">{t("heap.col.pct")}</th>
+              {header(t("heap.col.retained"), "retained", true)}
+              {header(t("heap.col.shallow"), "shallow", true)}
+              {header(t("heap.col.objects"), "count", true)}
               {header(t("heap.col.class"), "name")}
               <th>{t("heap.col.kind")}</th>
-              {header(t("heap.col.objects"), "count", true)}
-              {header(t("heap.col.shallow"), "shallow", true)}
-              {header(t("heap.col.retained"), "retained", true)}
-              <th className="num">{t("heap.col.pct")}</th>
             </tr>
           </thead>
           <tbody>
             {page?.rows.map((r) => (
               <tr key={`${r.kind}:${r.class_name}`}>
+                <td className="num heap-share">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
+                <td className="num">{formatBytes(r.retained_bytes)}</td>
+                <td className="num">{formatBytes(r.shallow_bytes)}</td>
+                <td className="num">{formatCount(r.count)}</td>
                 <td className="mono heap-class">{r.class_name}</td>
                 <td className="heap-kind">{t(`heap.kind.${r.kind}` as MessageKey)}</td>
-                <td className="num">{formatCount(r.count)}</td>
-                <td className="num">{formatBytes(r.shallow_bytes)}</td>
-                <td className="num">{formatBytes(r.retained_bytes)}</td>
-                <td className="num">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
               </tr>
             ))}
           </tbody>
@@ -509,6 +529,7 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
   const { t } = useI18n();
   const [loaded, setLoaded] = useState<Loaded>({});
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  const backend = useHeapBackend();
 
   const load = useCallback(async (parent: number | null, more: boolean) => {
     const key = parent == null ? ROOT_KEY : String(parent);
@@ -517,12 +538,12 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
       offset = more ? (prev[key]?.rows.length ?? 0) : 0;
       return prev;
     });
-    const page = await heapDominators(parent, offset, PAGE_SIZE);
+    const page = await backend.dominators(parent, offset, PAGE_SIZE);
     setLoaded((prev) => {
       const rows = more && prev[key] ? [...prev[key].rows, ...page.rows] : page.rows;
       return { ...prev, [key]: { total: page.total, rows } };
     });
-  }, []);
+  }, [backend]);
 
   useEffect(() => {
     setLoaded({});
@@ -543,8 +564,12 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
     for (const r of page.rows) {
       out.push(
         <tr key={`n${r.index}`} data-testid={`heap-dom-row-${r.index}`}>
+          <td className="num heap-share">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
+          <td className="num">{formatBytes(r.retained_bytes)}</td>
+          <td className="num">{formatBytes(r.shallow_bytes)}</td>
+          <td className="num">{r.children > 0 ? formatCount(r.children) : ""}</td>
           <td className="heap-dom-object" style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
-            {r.children > 0 ? (
+            {r.children > 0 && !backend.report ? (
               <button
                 type="button"
                 className="heap-expander"
@@ -561,10 +586,6 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
             <span className="mono heap-class">{objectLabel(r)}</span>
             <span className="mono heap-object-id">{formatObjectId(r.object_id)}</span>
           </td>
-          <td className="num">{formatBytes(r.shallow_bytes)}</td>
-          <td className="num">{formatBytes(r.retained_bytes)}</td>
-          <td className="num">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
-          <td className="num">{r.children > 0 ? formatCount(r.children) : ""}</td>
           <td>
             <button type="button" className="btn heap-path-btn" data-testid={`heap-path-${r.index}`} onClick={() => onPath(r)}>
               {t("heap.path.button")}
@@ -577,7 +598,8 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
     if (page.rows.length < page.total) {
       out.push(
         <tr key={`more${parent ?? "root"}`}>
-          <td colSpan={6} style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
+          <td colSpan={4} />
+          <td colSpan={2} style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
             <button type="button" className="btn heap-more" data-testid={`heap-dom-more-${parent ?? "root"}`} onClick={() => void load(parent, true)}>
               {t("heap.dominators.more", { count: formatCount(Math.min(PAGE_SIZE, page.total - page.rows.length)) })}
             </button>
@@ -592,15 +614,16 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
     <section className="panel" id={sectionDomId("heap-dominators")} data-testid="heap-dominators">
       <h2>{t("heap.dominators.title")}</h2>
       <p className="heap-note heap-note-top">{t("heap.dominators.note")}</p>
+      {backend.report && <p className="heap-note heap-note-top">{t("heap.report.dominators")}</p>}
       <div className="table-scroll">
         <table className="heap-table heap-dom-table" data-testid="heap-dom-table">
           <thead>
             <tr>
-              <th>{t("heap.col.object")}</th>
-              <th className="num">{t("heap.col.shallow")}</th>
-              <th className="num">{t("heap.col.retained")}</th>
               <th className="num">{t("heap.col.pct")}</th>
+              <th className="num">{t("heap.col.retained")}</th>
+              <th className="num">{t("heap.col.shallow")}</th>
               <th className="num">#</th>
+              <th>{t("heap.col.object")}</th>
               <th />
             </tr>
           </thead>
@@ -611,21 +634,32 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
   );
 }
 
-/** A path from a GC root, one indented line per reference. */
-function PathSteps({ steps, testId }: { steps: PathStep[]; testId?: string }) {
+/** Share of the heap and retained size: the leading columns of list rows. */
+function Metrics({ bytes, total }: { bytes: number; total: number }) {
+  return (
+    <span className="heap-metrics">
+      <span className="heap-metric-share">{formatShare(bytes, total)}</span>
+      <span className="heap-metric-bytes">{formatBytes(bytes)}</span>
+    </span>
+  );
+}
+
+/** A path from a GC root, one indented line per reference; metrics on the left. */
+function PathSteps({ steps, total, testId }: { steps: PathStep[]; total: number; testId?: string }) {
   const { t } = useI18n();
   return (
     <ol className="heap-path" data-testid={testId}>
       {steps.map((st, i) => (
-        <li key={st.object.index} style={{ marginLeft: `${Math.min(i, 14) * 0.9}rem` }}>
-          {i === 0 ? (
-            <span className="heap-root-tag">{t("heap.path.root", { kinds: st.root_kinds.join(", ") })}</span>
-          ) : (
-            <span className="mono heap-via">{st.via ?? "?"} →</span>
-          )}{" "}
-          <span className="mono heap-class">{objectLabel(st.object)}</span>{" "}
-          <span className="mono heap-object-id">{formatObjectId(st.object.object_id)}</span>{" "}
-          <span className="heap-kind">{formatBytes(st.object.retained_bytes)}</span>
+        <li key={st.object.index}>
+          <Metrics bytes={st.object.retained_bytes} total={total} />
+          <span className="heap-path-hop" style={{ paddingLeft: `${Math.min(i, 14) * 0.9}rem` }}>
+            {i === 0 ? (
+              <span className="heap-root-tag">{t("heap.path.root", { kinds: st.root_kinds.join(", ") })}</span>
+            ) : (
+              <span className="mono heap-via">{st.via ?? "?"} →</span>
+            )}{" "}
+            <span className="mono heap-class">{objectLabel(st.object)}</span> <span className="mono heap-object-id">{formatObjectId(st.object.object_id)}</span>
+          </span>
         </li>
       ))}
     </ol>
@@ -635,30 +669,37 @@ function PathSteps({ steps, testId }: { steps: PathStep[]; testId?: string }) {
 function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: HeapAnalysis }) {
   const { t } = useI18n();
   const [steps, setSteps] = useState<PathStep[] | null | undefined>(undefined);
+  const backend = useHeapBackend();
   useEffect(() => {
     if (!target) return;
     let cancelled = false;
     setSteps(undefined);
-    void heapPath(target.index).then((s) => {
+    void backend.path(target.index).then((s) => {
       if (!cancelled) setSteps(s);
     });
     return () => {
       cancelled = true;
     };
-  }, [target]);
+  }, [backend, target]);
   return (
     <section className="panel" id={sectionDomId("heap-path")} data-testid="heap-path-panel">
       <h2>{t("heap.path.title")}</h2>
       {!target ? (
         <p className="empty">{t("heap.path.empty")}</p>
       ) : steps === null ? (
-        <p className="empty" data-testid="heap-path-unreachable">
-          {t("heap.path.unreachable")}
-        </p>
+        backend.report ? (
+          <p className="empty" data-testid="heap-path-report">
+            {t("heap.report.noPath")} <code>{`jblock <dump> --path ${formatObjectId(target.object_id)}`}</code>
+          </p>
+        ) : (
+          <p className="empty" data-testid="heap-path-unreachable">
+            {t("heap.path.unreachable")}
+          </p>
+        )
       ) : (
         <>
           {!analysis.random_access && <p className="heap-note heap-note-top">{t("heap.path.noNames")}</p>}
-          {steps && <PathSteps steps={steps} testId="heap-path-steps" />}
+          {steps && <PathSteps steps={steps} total={analysis.total_bytes} testId="heap-path-steps" />}
         </>
       )}
     </section>
@@ -667,6 +708,73 @@ function PathPanel({ target, analysis }: { target: ObjectRow | null; analysis: H
 
 function loaderLabel(loader: ObjectRef | null, bootstrap: string): string {
   return loader ? `${loader.class_name} ${formatObjectId(loader.object_id)}` : bootstrap;
+}
+
+/** A stack local: share and retained size first. */
+function LocalItem({ local: l, total, onPath }: { local: LocalRow; total: number; onPath?: (row: ObjectRow) => void }) {
+  const { t } = useI18n();
+  return (
+    <li className="heap-local" data-testid={`heap-local-${l.object.index}`}>
+      <Metrics bytes={l.object.retained_bytes} total={total} />
+      <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
+      <span className="mono heap-class">{objectLabel(l.object)}</span> <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>
+      {onPath && (
+        <>
+          {" "}
+          <button type="button" className="btn heap-path-btn" onClick={() => onPath(l.object)}>
+            {t("heap.path.button")}
+          </button>
+        </>
+      )}
+    </li>
+  );
+}
+
+/** A thread's complete stack under a suspect; ▶ marks the frames holding it. */
+function SuspectStackView({ stack: st, total, testId }: { stack: SuspectStack; total: number; testId: string }) {
+  const { t } = useI18n();
+  const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
+  const marked = new Set(st.marked);
+  return (
+    <div className="heap-suspect-stack" data-testid={testId}>
+      <p className="heap-suspect-stack-head">
+        <strong>{t("heap.suspects.stack", { name: st.thread.name ?? "?" })}</strong>{" "}
+        <span className="mono heap-object-id">{formatObjectId(st.thread.object_id)}</span>{" "}
+        <span className="heap-kind">
+          {t(`heap.suspects.stackReason.${st.reason}` as MessageKey)} · {t("heap.suspects.stackFrames", { count: st.frames.length })}
+          {st.marked.length > 0 && <> · {t("heap.suspects.stackMarked", { count: st.marked.length })}</>}
+        </span>
+      </p>
+      {st.frames.length === 0 ? (
+        <p className="empty">{t("heap.threads.noFrames")}</p>
+      ) : (
+        <ol className="heap-frames heap-frames-full mono">
+          {st.frames.map((f) => (
+            <li key={f.depth} className={marked.has(f.depth) ? "is-marked" : undefined} data-marked={marked.has(f.depth) || undefined}>
+              <span className="heap-frame-mark" aria-hidden="true">
+                {marked.has(f.depth) ? "▶" : ""}
+              </span>
+              {f.frame ? `at ${f.frame.class_name}.${f.frame.method}(${frameLocation(f.frame, labels)})` : "?"}
+              {f.locals.length > 0 && (
+                <ul className="heap-locals">
+                  {f.locals.map((l) => (
+                    <LocalItem key={l.object.index} local={l} total={total} />
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {st.other_locals.length > 0 && (
+        <ul className="heap-locals">
+          {st.other_locals.map((l) => (
+            <LocalItem key={l.object.index} local={l} total={total} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspect; number: number; total: number; onPath: (row: ObjectRow) => void }) {
@@ -683,37 +791,48 @@ function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspe
     name: s.thread?.thread.name ?? "?",
   };
   const acc = s.accumulation;
+  const top = number <= FULL_STACK_SUSPECTS;
   return (
     <article className="heap-suspect" data-testid={`heap-suspect-${number}`}>
-      <h3>
-        {t("heap.suspects.problem", { n: number })} <span className={`heap-suspect-kind is-${s.kind}`}>{t(`heap.suspects.kind.${s.kind}` as MessageKey)}</span>
-      </h3>
-      <p className="heap-suspect-text" data-testid={`heap-suspect-${number}-text`}>
-        {t(`heap.suspects.desc.${s.kind}` as MessageKey, vars)}
-        {acc &&
-          " " +
-            t(s.kind === "class" ? "heap.suspects.referencedFrom" : "heap.suspects.accumulated", {
-              object: objectLabel(acc),
-              id: formatObjectId(acc.object_id),
-              size: formatBytes(acc.retained_bytes),
-              share: formatShare(acc.retained_bytes, total),
-            })}{" "}
-        <button type="button" className="btn heap-path-btn" onClick={() => onPath(acc ?? s.subject)}>
-          {t("heap.path.button")}
-        </button>
-      </p>
+      <div className="heap-suspect-head">
+        <div className="heap-suspect-metric" data-testid={`heap-suspect-${number}-share`}>
+          <span className="heap-suspect-share">{formatShare(s.retained_bytes, total)}</span>
+          <span className="heap-suspect-size">{formatBytes(s.retained_bytes)}</span>
+        </div>
+        <div className="heap-suspect-main">
+          <h3>
+            {t("heap.suspects.problem", { n: number })} <span className={`heap-suspect-kind is-${s.kind}`}>{t(`heap.suspects.kind.${s.kind}` as MessageKey)}</span>
+          </h3>
+          <p className="heap-suspect-text" data-testid={`heap-suspect-${number}-text`}>
+            {t(`heap.suspects.desc.${s.kind}` as MessageKey, vars)}
+            {acc &&
+              " " +
+                t(s.kind === "class" ? "heap.suspects.referencedFrom" : "heap.suspects.accumulated", {
+                  object: objectLabel(acc),
+                  id: formatObjectId(acc.object_id),
+                  size: formatBytes(acc.retained_bytes),
+                  share: formatShare(acc.retained_bytes, total),
+                })}{" "}
+            <button type="button" className="btn heap-path-btn" onClick={() => onPath(acc ?? s.subject)}>
+              {t("heap.path.button")}
+            </button>
+          </p>
+        </div>
+      </div>
       {s.consumers.length > 0 && (
         <p className="heap-suspect-consumers">
           <span className="heap-kind">{t("heap.suspects.consumers")}</span>{" "}
           {s.consumers.map((c, i) => (
             <Fragment key={c.class_name}>
               {i > 0 && " · "}
-              <span className="mono">{c.class_name}</span> ×{formatCount(c.objects)} {formatBytes(c.shallow_bytes)}
+              <strong>{formatBytes(c.shallow_bytes)}</strong> <span className="mono">{c.class_name}</span> ×{formatCount(c.objects)}
             </Fragment>
           ))}
         </p>
       )}
-      {s.thread && s.thread.frames.length > 0 && (
+      {s.stacks.length > 0 ? (
+        s.stacks.map((st, i) => <SuspectStackView key={st.thread.index} stack={st} total={total} testId={`heap-suspect-${number}-stack-${i}`} />)
+      ) : s.thread && s.thread.frames.length > 0 ? (
         <>
           <p className="heap-note heap-note-top">{t("heap.suspects.frames")}</p>
           <ol className="heap-frames mono" data-testid={`heap-suspect-${number}-frames`}>
@@ -722,20 +841,19 @@ function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspe
                 {f.frame ? `at ${f.frame.class_name}.${f.frame.method}(${frameLocation(f.frame, labels)})` : "?"}
                 <ul className="heap-locals">
                   {f.locals.map((l) => (
-                    <li key={l.object.index} className="heap-local">
-                      <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
-                      <span className="mono heap-class">{objectLabel(l.object)}</span>{" "}
-                      <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>{" "}
-                      <span className="heap-kind">
-                        {formatBytes(l.object.retained_bytes)} · {formatShare(l.object.retained_bytes, total)}
-                      </span>
-                    </li>
+                    <LocalItem key={l.object.index} local={l} total={total} />
                   ))}
                 </ul>
               </li>
             ))}
           </ol>
         </>
+      ) : (
+        top && (
+          <p className="heap-note heap-note-top" data-testid={`heap-suspect-${number}-nostack`}>
+            {t("heap.suspects.noStack")}
+          </p>
+        )
       )}
       {s.members.length > 0 && (
         <details className="heap-suspect-members">
@@ -743,8 +861,8 @@ function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspe
           <ul className="heap-locals">
             {s.members.map((m) => (
               <li key={m.index} className="heap-local">
+                <Metrics bytes={m.retained_bytes} total={total} />
                 <span className="mono heap-class">{objectLabel(m)}</span> <span className="mono heap-object-id">{formatObjectId(m.object_id)}</span>{" "}
-                <span className="heap-kind">{formatBytes(m.retained_bytes)}</span>{" "}
                 <button type="button" className="btn heap-path-btn" onClick={() => onPath(m)}>
                   {t("heap.path.button")}
                 </button>
@@ -754,9 +872,9 @@ function SuspectCard({ suspect: s, number, total, onPath }: { suspect: LeakSuspe
         </details>
       )}
       {s.path.length > 0 && (
-        <details className="heap-suspect-path">
+        <details className="heap-suspect-path" open={top}>
           <summary>{t(acc ? "heap.suspects.pathToAccumulation" : "heap.suspects.pathToSubject")}</summary>
-          <PathSteps steps={s.path} />
+          <PathSteps steps={s.path} total={total} testId={`heap-suspect-${number}-path`} />
         </details>
       )}
     </article>
@@ -769,16 +887,17 @@ function SuspectsPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
   const [threshold, setThreshold] = useState(10);
   const [input, setInput] = useState("10");
   const [report, setReport] = useState<SuspectsReport | null>(null);
+  const backend = useHeapBackend();
   useEffect(() => {
     let cancelled = false;
     setReport(null);
-    void heapSuspects(threshold).then((r) => {
+    void backend.suspects(threshold).then((r) => {
       if (!cancelled) setReport(r);
     });
     return () => {
       cancelled = true;
     };
-  }, [analysis, threshold]);
+  }, [backend, analysis, threshold]);
   const apply = (raw: string) => {
     const v = Math.round(Number(raw));
     if (Number.isFinite(v) && v >= 1 && v <= 100) setThreshold(v);
@@ -793,7 +912,8 @@ function SuspectsPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
             type="number"
             min={1}
             max={100}
-            value={input}
+            value={backend.report ? (report?.threshold_percent ?? input) : input}
+            disabled={backend.report}
             data-testid="heap-suspects-threshold"
             onChange={(e) => setInput(e.target.value)}
             onBlur={(e) => apply(e.target.value)}
@@ -813,7 +933,8 @@ function SuspectsPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
       ) : (
         <>
           <p className="heap-note heap-note-top">
-            {t("heap.suspects.intro", { count: report.suspects.length, p: report.threshold_percent, size: formatBytes(report.threshold_bytes) })}
+            {t("heap.suspects.intro", { count: report.suspects.length, p: report.threshold_percent, size: formatBytes(report.threshold_bytes) })}{" "}
+            {t("heap.suspects.fullStacks", { n: FULL_STACK_SUSPECTS })}
           </p>
           {report.suspects.map((s, i) => (
             <SuspectCard key={s.subject.index} suspect={s} number={i + 1} total={report.total_bytes} onPath={onPath} />
@@ -836,18 +957,19 @@ const LIST_LIMIT = 20;
 function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (row: ObjectRow) => void }) {
   const { t } = useI18n();
   const [report, setReport] = useState<ThreadLeakReport | null>(null);
+  const backend = useHeapBackend();
   const [orphanedOnly, setOrphanedOnly] = useState(false);
   const [allExecutors, setAllExecutors] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setReport(null);
-    void heapThreadLeaks().then((r) => {
+    void backend.threadLeaks().then((r) => {
       if (!cancelled) setReport(r);
     });
     return () => {
       cancelled = true;
     };
-  }, [analysis]);
+  }, [analysis, backend]);
   const executors = useMemo(() => (report ? report.executors.filter((e) => !orphanedOnly || e.orphaned) : []), [report, orphanedOnly]);
   const pathBtn = (row: ObjectRow) => (
     <button type="button" className="btn heap-path-btn" onClick={() => onPath(row)}>
@@ -922,25 +1044,27 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
             <table className="heap-table" data-testid="heap-leak-templates">
               <thead>
                 <tr>
-                  <th>{t("heap.leaks.colTemplate")}</th>
+                  <th className="num">{t("heap.col.pct")}</th>
+                  <th className="num">{t("heap.col.retained")}</th>
                   <th className="num">{t("heap.leaks.colThreads")}</th>
                   <th className="num">{t("heap.leaks.colIdle")}</th>
                   <th className="num">{t("heap.leaks.colPools")}</th>
                   <th className="num">{t("heap.leaks.colExecutors")}</th>
                   <th className="num">{t("heap.leaks.colOrphaned")}</th>
-                  <th className="num">{t("heap.col.retained")}</th>
+                  <th>{t("heap.leaks.colTemplate")}</th>
                 </tr>
               </thead>
               <tbody>
                 {report.templates.slice(0, LIST_LIMIT).map((g) => (
                   <tr key={g.template} title={g.samples.join(", ")}>
-                    <td className="mono heap-class">{g.template}</td>
+                    <td className="num heap-share">{formatShare(g.retained_bytes, analysis.total_bytes)}</td>
+                    <td className="num">{formatBytes(g.retained_bytes)}</td>
                     <td className="num">{formatCount(g.threads)}</td>
                     <td className="num">{formatCount(g.idle)}</td>
                     <td className="num">{formatCount(g.first_numbers)}</td>
                     <td className="num">{formatCount(g.executors)}</td>
                     <td className="num">{g.orphaned_executors > 0 ? <strong>{formatCount(g.orphaned_executors)}</strong> : 0}</td>
-                    <td className="num">{formatBytes(g.retained_bytes)}</td>
+                    <td className="mono heap-class">{g.template}</td>
                   </tr>
                 ))}
               </tbody>
@@ -962,17 +1086,18 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
             <table className="heap-table" data-testid="heap-leak-executors">
               <thead>
                 <tr>
+                  <th className="num">{t("heap.col.retained")}</th>
                   <th>{t("heap.leaks.colKind")}</th>
                   <th>{t("heap.leaks.colExecutor")}</th>
                   <th>{t("heap.leaks.colWorkers")}</th>
                   <th>{t("heap.leaks.colFactory")}</th>
-                  <th className="num">{t("heap.col.retained")}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {(allExecutors ? executors : executors.slice(0, LIST_LIMIT)).map((e) => (
                   <tr key={e.executor.index} data-testid={`heap-leak-executor-${e.executor.index}`} data-orphaned={e.orphaned}>
+                    <td className="num">{formatBytes(e.workers_retained_bytes)}</td>
                     <td>
                       {t(`heap.leaks.kind.${e.kind}` as MessageKey)}
                       {e.orphaned && <span className="heap-suspect-kind"> {t("heap.leaks.orphaned")}</span>}
@@ -987,7 +1112,6 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
                     <td className="mono heap-class" title={e.thread_factory ?? undefined}>
                       {e.thread_factory ? simpleName(e.thread_factory) : "—"}
                     </td>
-                    <td className="num">{formatBytes(e.workers_retained_bytes)}</td>
                     <td>{pathBtn(e.executor)}</td>
                   </tr>
                 ))}
@@ -1017,10 +1141,10 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
             <table className="heap-table" data-testid="heap-leak-threadlocals">
               <thead>
                 <tr>
-                  <th>{t("heap.leaks.colKey")}</th>
-                  <th className="num">{t("heap.leaks.colThreads")}</th>
-                  <th className="num">{t("heap.leaks.colValues")}</th>
                   <th className="num">{t("heap.col.retained")}</th>
+                  <th className="num">{t("heap.leaks.colValues")}</th>
+                  <th className="num">{t("heap.leaks.colThreads")}</th>
+                  <th>{t("heap.leaks.colKey")}</th>
                   <th>{t("heap.leaks.colValueClass")}</th>
                   <th />
                 </tr>
@@ -1028,6 +1152,9 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
               <tbody>
                 {tl.keys.slice(0, LIST_LIMIT).map((k, i) => (
                   <tr key={k.key?.index ?? `stale-${i}`} className={k.key ? undefined : "heap-leak-stale"}>
+                    <td className="num">{formatBytes(k.retained_bytes)}</td>
+                    <td className="num">{formatCount(k.entries)}</td>
+                    <td className="num">{formatCount(k.threads)}</td>
                     <td className="mono heap-class">
                       {k.key ? (
                         <>
@@ -1037,9 +1164,6 @@ function ThreadLeaksPanel({ analysis, onPath }: { analysis: HeapAnalysis; onPath
                         <strong>{t("heap.leaks.staleKey")}</strong>
                       )}
                     </td>
-                    <td className="num">{formatCount(k.threads)}</td>
-                    <td className="num">{formatCount(k.entries)}</td>
-                    <td className="num">{formatBytes(k.retained_bytes)}</td>
                     <td className="mono heap-class">{k.value_class ?? "—"}</td>
                     <td>{k.key && pathBtn(k.key)}</td>
                   </tr>
@@ -1059,31 +1183,23 @@ function stateLabel(s: ThreadRow["state"]): string {
   return s ? s.replace("-", "_").toUpperCase() : "—";
 }
 
-function ThreadDetailsView({ index, onPath }: { index: number; onPath: (row: ObjectRow) => void }) {
+function ThreadDetailsView({ index, total, onPath }: { index: number; total: number; onPath: (row: ObjectRow) => void }) {
   const { t } = useI18n();
-  const [details, setDetails] = useState<ThreadDetails | null>(null);
+  const [details, setDetails] = useState<ThreadDetails | null | undefined>(undefined);
+  const backend = useHeapBackend();
   useEffect(() => {
     let cancelled = false;
-    void heapThreadDetails(index).then((d) => {
+    void backend.threadDetails(index).then((d) => {
       if (!cancelled) setDetails(d);
     });
     return () => {
       cancelled = true;
     };
-  }, [index]);
-  if (!details) return <p className="empty">…</p>;
+  }, [backend, index]);
+  if (details === undefined) return <p className="empty">…</p>;
+  if (details === null) return <p className="empty">{t("heap.report.noFrames")}</p>;
   const labels = { native: t("heap.frame.native"), unknown: t("heap.frame.unknown") };
-  const local = (l: ThreadDetails["other_locals"][number], i: number) => (
-    <li key={`${l.object.index}-${i}`} className="heap-local" data-testid={`heap-local-${l.object.index}`}>
-      <span className="heap-kind">&lt;{t(`heap.local.${l.kind}` as MessageKey)}&gt;</span>{" "}
-      <span className="mono heap-class">{objectLabel(l.object)}</span>{" "}
-      <span className="mono heap-object-id">{formatObjectId(l.object.object_id)}</span>{" "}
-      <span className="heap-kind">{formatBytes(l.object.retained_bytes)}</span>{" "}
-      <button type="button" className="btn heap-path-btn" onClick={() => onPath(l.object)}>
-        {t("heap.path.button")}
-      </button>
-    </li>
-  );
+  const local = (l: LocalRow, i: number) => <LocalItem key={`${l.object.index}-${i}`} local={l} total={total} onPath={onPath} />;
   return (
     <div className="heap-thread-details" data-testid={`heap-thread-details-${index}`}>
       {details.frames.length === 0 && <p className="empty">{t("heap.threads.noFrames")}</p>}
@@ -1114,17 +1230,18 @@ function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (ro
   const [filter, setFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  const backend = useHeapBackend();
   useEffect(() => {
     let cancelled = false;
     setRows(null);
     setOpen({});
-    void heapThreads().then((r) => {
+    void backend.threads().then((r) => {
       if (!cancelled) setRows(r);
     });
     return () => {
       cancelled = true;
     };
-  }, [analysis]);
+  }, [analysis, backend]);
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     const list = (rows ?? []).filter((r) => !needle || (r.name ?? "").toLowerCase().includes(needle));
@@ -1182,11 +1299,12 @@ function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (ro
         <table className="heap-table heap-thread-table" data-testid="heap-thread-table">
           <thead>
             <tr>
+              <th className="num">{t("heap.col.pct")}</th>
+              {header(t("heap.col.retained"), "retained", true)}
+              {header(t("heap.threads.colMaxLocal"), "max-local", true)}
+              <th className="num">{t("heap.col.shallow")}</th>
               {header(t("heap.threads.colName"), "name")}
               {header(t("heap.threads.colState"), "state")}
-              {header(t("heap.col.retained"), "retained", true)}
-              <th className="num">{t("heap.col.shallow")}</th>
-              {header(t("heap.threads.colMaxLocal"), "max-local", true)}
               <th className="num">{t("heap.threads.colFrames")}</th>
               <th>{t("heap.threads.colLoader")}</th>
             </tr>
@@ -1195,6 +1313,10 @@ function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (ro
             {page.map((r) => (
               <Fragment key={r.index}>
                 <tr data-testid={`heap-thread-row-${r.index}`}>
+                  <td className="num heap-share">{formatShare(r.retained_bytes, analysis.total_bytes)}</td>
+                  <td className="num">{formatBytes(r.retained_bytes)}</td>
+                  <td className="num">{r.max_local_retained > 0 ? formatBytes(r.max_local_retained) : "—"}</td>
+                  <td className="num">{formatBytes(r.shallow_bytes)}</td>
                   <td className="heap-dom-object">
                     <button
                       type="button"
@@ -1215,16 +1337,13 @@ function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (ro
                     )}
                   </td>
                   <td className="mono">{stateLabel(r.state)}</td>
-                  <td className="num">{formatBytes(r.retained_bytes)}</td>
-                  <td className="num">{formatBytes(r.shallow_bytes)}</td>
-                  <td className="num">{r.max_local_retained > 0 ? formatBytes(r.max_local_retained) : "—"}</td>
                   <td className="num">{r.frames}</td>
                   <td className="mono heap-class">{r.context_loader?.class_name ?? "—"}</td>
                 </tr>
                 {open[r.index] && (
                   <tr>
-                    <td colSpan={7}>
-                      <ThreadDetailsView index={r.index} onPath={onPath} />
+                    <td colSpan={8}>
+                      <ThreadDetailsView index={r.index} total={analysis.total_bytes} onPath={onPath} />
                     </td>
                   </tr>
                 )}
@@ -1319,6 +1438,7 @@ export default function HeapResults(props: Props) {
     });
 
   return (
+    <HeapBackendContext.Provider value={props.report?.backend ?? workerBackend}>
     <div className="heap-results" data-testid="heap-results">
       <div className={`results-shell${navCollapsed ? " is-nav-collapsed" : ""}`}>
         <ReportNav
@@ -1359,5 +1479,6 @@ export default function HeapResults(props: Props) {
         </main>
       </div>
     </div>
+    </HeapBackendContext.Provider>
   );
 }

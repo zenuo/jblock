@@ -643,7 +643,7 @@ a.btn.icon-btn {
 /* Match HTML export chart: name | track | count */
 .state-row {
   display: grid;
-  grid-template-columns: minmax(7.5rem, 9.5rem) 1fr 2.5rem;
+  grid-template-columns: 3.4rem 2.5rem minmax(7.5rem, 9.5rem) 1fr;
   align-items: center;
   gap: 0.85rem;
   width: 100%;
@@ -699,6 +699,14 @@ button.state-row {
   border-radius: 999px;
   min-width: 0;
   transition: width 200ms var(--ease-out);
+}
+
+.state-share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink);
 }
 
 .state-count {
@@ -2724,7 +2732,7 @@ th {
 
 .gc-cause {
   display: grid;
-  grid-template-columns: minmax(8rem, 38%) 1fr;
+  grid-template-columns: minmax(9.5rem, auto) minmax(8rem, 38%) 1fr;
   align-items: center;
   gap: 0.6rem;
   font-size: 0.8rem;
@@ -2751,6 +2759,7 @@ th {
 }
 
 .gc-cause-value {
+  text-align: right;
   white-space: nowrap;
   color: #0b0b0b;
   font-variant-numeric: tabular-nums;
@@ -3148,11 +3157,48 @@ th {
 }
 
 .heap-path {
+  list-style: none;
   margin: 0;
-  padding-left: 1.4rem;
+  padding-left: 0;
   line-height: 1.7;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
+}
+
+.heap-path li {
+  display: flex;
+  align-items: baseline;
+}
+
+.heap-path-hop {
+  min-width: 0;
+}
+
+/* Share and retained size lead list rows (paths, locals, members). */
+.heap-metrics {
+  display: inline-flex;
+  flex: none;
+  gap: 0.5rem;
+  margin-right: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.heap-metric-share {
+  min-width: 3.6rem;
+  text-align: right;
+  font-weight: 600;
+  color: #a33a2a;
+}
+
+.heap-metric-bytes {
+  min-width: 4.6rem;
+  text-align: right;
+  color: var(--muted);
+}
+
+.heap-table td.heap-share {
+  font-weight: 600;
 }
 
 .heap-root-tag {
@@ -3209,6 +3255,87 @@ th {
 .heap-suspect h3 {
   margin: 0 0 0.3rem;
   font-size: 1rem;
+}
+
+/* The suspect's share and size first, large, left of its description. */
+.heap-suspect-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.heap-suspect-metric {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 5.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.heap-suspect-share {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #c0392b;
+}
+
+.heap-suspect-size {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.heap-suspect-main {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Complete thread stacks of the largest suspects; ▶ frames hold the suspect. */
+.heap-suspect-stack {
+  margin: 0.5rem 0 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.heap-suspect-stack-head {
+  margin: 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.heap-frames-full {
+  list-style: none;
+  padding-left: 0;
+  font-size: 0.8rem;
+}
+
+.heap-frames-full > li {
+  padding-left: 1.3rem;
+  text-indent: -1.3rem;
+}
+
+.heap-frames-full > li > .heap-locals {
+  text-indent: 0;
+}
+
+.heap-frame-mark {
+  display: inline-block;
+  width: 1.3rem;
+  text-indent: 0;
+  color: #c0392b;
+}
+
+.heap-frames-full > li.is-marked {
+  font-weight: 600;
+  background: rgba(192, 57, 43, 0.08);
+  border-radius: 6px;
+}
+
+.heap-report-banner {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 .heap-suspect-kind {

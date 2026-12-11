@@ -307,13 +307,12 @@ fn render_summary(analysis: &Analysis, style: &Style) -> String {
         out.push_str("  (no state counts)\n");
         return out;
     }
-    let line = analysis
-        .state_counts
-        .iter()
-        .map(|s| format!("{} {}", s.state, s.count))
-        .collect::<Vec<_>>()
-        .join("  ");
-    out.push_str(&format!("  {line}\n"));
+    // Share and count first, one state per line.
+    let total: usize = analysis.state_counts.iter().map(|s| s.count).sum();
+    for s in &analysis.state_counts {
+        let share = if total > 0 { 100.0 * s.count as f64 / total as f64 } else { 0.0 };
+        out.push_str(&format!("  {share:>5.1}%  {:>6}  {}\n", s.count, s.state));
+    }
     out
 }
 

@@ -4,6 +4,7 @@ import {
   applySortClick,
   buildFindings,
   clusterByStack,
+  formatStateShare,
   isJvmNoise,
   sortThreads,
   threadDomId,
@@ -176,6 +177,7 @@ export default function Results({ analysis }: Props) {
   };
 
   const maxState = Math.max(1, ...analysis.state_counts.map((s) => s.count));
+  const totalStates = analysis.state_counts.reduce((a, s) => a + s.count, 0);
   const noiseHidden = hideNoise
     ? analysis.threads.filter((th) => isJvmNoise(th.name)).length
     : 0;
@@ -441,6 +443,8 @@ export default function Results({ analysis }: Props) {
                 }
                 aria-pressed={stateFilter === s.state}
               >
+                <span className="state-share">{formatStateShare(s.count, totalStates)}</span>
+                <span className="state-count">{s.count}</span>
                 <span className="state-name">{s.state}</span>
                 <span className="bar-track">
                   <span
@@ -451,7 +455,6 @@ export default function Results({ analysis }: Props) {
                     }}
                   />
                 </span>
-                <span className="state-count">{s.count}</span>
               </button>
             </li>
           ))}

@@ -269,6 +269,23 @@ export interface ThreadSuspect {
   frames: FrameLocals[];
 }
 
+/** Suspects with complete thread stacks (`FULL_STACK_SUSPECTS` in suspects.rs). */
+export const FULL_STACK_SUSPECTS = 4;
+
+/** Why a thread's complete stack is shown with a suspect. */
+export type StackReason = "suspect" | "path" | "local";
+
+/** A thread's complete stack under one of the largest suspects. */
+export interface SuspectStack {
+  reason: StackReason;
+  thread: ThreadRow;
+  /** Every frame, top first; locals: the suspect's and those ≥ 1% of the heap. */
+  frames: FrameLocals[];
+  /** Depths of the frames holding the suspect. */
+  marked: number[];
+  other_locals: LocalRow[];
+}
+
 export interface LeakSuspect {
   kind: SuspectKind;
   subject: ObjectRow;
@@ -284,6 +301,8 @@ export interface LeakSuspect {
   consumers: SuspectConsumer[];
   members: ObjectRow[];
   thread: ThreadSuspect | null;
+  /** Complete stacks of the threads involved (largest four suspects only). */
+  stacks: SuspectStack[];
 }
 
 export interface SuspectsReport {

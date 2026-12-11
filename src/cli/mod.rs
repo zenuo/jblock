@@ -581,7 +581,8 @@ mod tests {
         assert!(out.contains("CLASS HISTOGRAM  top 20 of 261 by shallow size"), "{out}");
         assert!(out.contains("long[]") && out.contains("HeapWorkload$Node"), "{out}");
         assert!(out.contains("LARGEST ARRAYS  top 10"), "{out}");
-        assert!(out.contains("       100,000      781 KB  long[]"), "{out}");
+        // Metrics first: share, shallow size, then length and array.
+        assert!(out.contains("      781 KB       100,000  long[]"), "{out}");
         // Thread overview (feat-098): table by retained size; -v adds frames with locals.
         assert!(out.contains("THREADS  ") && out.contains(" by retained size") && out.contains("  main  0x"), "{out}");
         let (_, verbose, _) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Threads], verbose: true, limit: Some(30), ..CliOptions::default() });
@@ -641,6 +642,9 @@ mod tests {
         assert_eq!(a["file_bytes"], b["file_bytes"]);
         a["file_bytes"] = 0.into();
         b["file_bytes"] = 0.into();
+        // Only the storage differs: the gzip layout is in `compressed`.
+        assert!(a["compressed"].is_null() && b["compressed"]["members"] == 1, "{}", b["compressed"]);
+        b["compressed"] = serde_json::Value::Null;
         assert_eq!(a, b);
         std::fs::remove_file(plain).unwrap();
         // A gzip-compressed GC log is still a GC log.
@@ -670,7 +674,8 @@ mod tests {
         let id = format!("0x{:x}", node["object_id"].as_u64().unwrap());
         let out = text(CliOptions { sections: vec![Section::Summary], heap_path: Some(id.clone()), ..CliOptions::default() });
         assert!(out.contains(&format!("PATH TO GC ROOT  {id}")) && out.contains("HeapWorkload$Node  0x"), "{out}");
-        assert!(out.lines().any(|l| l.trim_start().starts_with('[')), "root line: {out}");
+        // Share and retained size first, then the root kinds.
+        assert!(out.lines().any(|l| l.trim_start().contains("%  ") && l.contains("  [")), "root line: {out}");
         // An unknown id is a warning (exit 1).
         let (code, _, err) = run_paths(vec![path.clone()], CliOptions { sections: vec![Section::Summary], heap_path: Some("0x10".into()), ..CliOptions::default() });
         assert_eq!(code, CliExit::Problems);
@@ -726,10 +731,18 @@ mod tests {
         assert_eq!(code, CliExit::Ok, "{err}");
         let at = out.find("LEAK SUSPECTS  3 retaining more than 10% of the heap").unwrap();
         assert!(at > out.find("SUMMARY").unwrap() && at < out.find("CLASS HISTOGRAM").unwrap());
-        assert!(out.contains("1. class ThreadLeakWorkload  0xfc86c230") && out.contains("(39.52%)"), "{out}");
-        assert!(out.contains("accumulated in java.lang.Object[]  0xfca7c4b0"), "{out}");
-        assert!(out.contains("2. 47 instances of java.lang.Thread"), "{out}");
-        assert!(out.contains("3. thread jblock-holder (java.lang.Thread 0xfc86d780) retains 2.0 MB (17.54%)"), "{out}");
+        // Share and size lead each suspect.
+        assert!(out.contains("1.  39.52%     4.5 MB  class ThreadLeakWorkload  0xfc86c230"), "{out}");
+        assert!(out.contains("accumulated in  39.50%  4.5 MB  java.lang.Object[]  0xfca7c4b0"), "{out}");
+        assert!(out.contains("2.  34.26%     3.9 MB  47 instances of java.lang.Thread"), "{out}");
+        assert!(out.contains("3.  17.54%     2.0 MB  thread jblock-holder (java.lang.Thread 0xfc86d780)"), "{out}");
+        // Top suspects: complete stacks, the frame holding the 2 MiB byte[] marked.
+        let holder = &out[out.find("stack of jblock-holder 0xfc86d780 (the suspect thread) · 12 frame(s) · ▶ 1 frame(s) hold the suspect").unwrap()..];
+        assert!(holder.contains("       at jdk.internal.misc.Unsafe.park(Native Method)\n"), "{holder}");
+        assert!(holder.contains("     ▶ at ThreadLeakWorkload$Holder.level3(ThreadLeakWorkload.java:78)\n          17.54%     2.0 MB  <java local> byte[]  0xfc86dba0"), "{holder}");
+        assert!(holder.contains("       at java.lang.Thread.run(Thread.java:1583)\n"), "{holder}");
+        assert!(out.contains("stack of main 0x") && out.contains("▶ at ThreadLeakWorkload.main(ThreadLeakWorkload.java:136)"), "{out}");
+        assert!(out.contains("no thread stack refers to it: see the path from a GC root"), "{out}");
         let (_, json, _) = run_paths(
             vec![path.clone()],
             CliOptions { output: OutputFormat::Json, sections: vec![Section::Suspects], suspect_threshold: Some(5), ..CliOptions::default() },
@@ -740,6 +753,16 @@ mod tests {
         let kinds: Vec<&str> = r["suspects"].as_array().unwrap().iter().map(|s| s["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["object", "class", "thread", "thread"]);
         assert_eq!(r["suspects"][3]["thread"]["thread"]["name"], "jblock-tl-owner");
+        // JSON carries the complete stacks too (largest four suspects).
+        assert_eq!(r["suspects"][2]["stacks"][0]["reason"], "suspect");
+        assert_eq!(r["suspects"][2]["stacks"][0]["frames"].as_array().unwrap().len(), 12);
+        assert_eq!(r["suspects"][2]["stacks"][0]["marked"], serde_json::json!([6]));
+        // JSON is the web page's heap report (feat-102): generator and version lead
+        // (the page sniffs the first bytes), every thread's frames are included.
+        assert!(json.starts_with("{\n  \"generator\": \"jblock ") && json[..80].contains("\"version\": \"v102\""), "{}", &json[..80]);
+        assert!(v["generator"].as_str().unwrap().starts_with("jblock "));
+        let details = v["analysis"]["thread_details"].as_array().unwrap();
+        assert_eq!(details.len(), v["analysis"]["threads"].as_array().unwrap().len());
         std::fs::remove_file(path).unwrap();
     }
 

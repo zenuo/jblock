@@ -88,10 +88,11 @@ function chartPanel(id: string, title: string, legendHtml: string, svg: string, 
 function causesHtml(stats: GcStats): string {
   const rows = stats.causes.slice(0, 10);
   const max = Math.max(...rows.map((c) => c.total_pause_ms), 1e-9);
+  const all = Math.max(stats.causes.reduce((a, c) => a + c.total_pause_ms, 0), 1e-9);
   return `<ul class="gc-causes">${rows
     .map(
       (c) =>
-        `<li class="gc-cause"><span class="gc-cause-name">${esc(c.cause)}</span><span class="gc-cause-track"><span class="gc-cause-bar" style="width:${Math.max((70 * c.total_pause_ms) / max, 0.4)}%;background:${CHROME.secondary}"></span><span class="gc-cause-value">${esc(formatMs(c.total_pause_ms))} · ${c.count}×</span></span></li>`,
+        `<li class="gc-cause"><span class="gc-cause-value"><strong>${esc(formatPct((100 * c.total_pause_ms) / all))}</strong> · ${esc(formatMs(c.total_pause_ms))} · ${c.count}×</span><span class="gc-cause-name">${esc(c.cause)}</span><span class="gc-cause-track"><span class="gc-cause-bar" style="width:${Math.max((100 * c.total_pause_ms) / max, 0.4)}%;background:${CHROME.secondary}"></span></span></li>`,
     )
     .join("")}</ul>`;
 }

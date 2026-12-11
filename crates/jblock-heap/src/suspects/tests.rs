@@ -115,3 +115,39 @@ fn common_path_ends_at_the_shared_container() {
     // Fewer than 80% sharing a start: no common path.
     assert!(common_path(&dt, &[]).is_empty());
 }
+
+/// The largest suspects carry their threads' complete stacks, with the
+/// frames holding the suspect marked.
+#[test]
+fn top_suspects_carry_complete_stacks() {
+    for (v, level3) in [("jdk21", 6), ("jdk8", 7)] {
+        let (data, ix, dt) = analyzed(v);
+        let mut src: &[u8] = &data;
+        let report = leak_suspects(&ix, &dt, Some(&mut src), 5);
+        assert!(report.suspects.len() > FULL_STACK_SUSPECTS - 1, "{v}");
+        let names = |s: &LeakSuspect| s.stacks.iter().map(|st| (st.reason, st.thread.name.clone().unwrap())).collect::<Vec<_>>();
+        // A static field holds suspect 1: no stack refers to it.
+        assert!(report.suspects[0].stacks.is_empty(), "{v}: {:?}", names(&report.suspects[0]));
+        // The thread suspect: every frame of jblock-holder, level3() marked for its 2 MiB byte[].
+        let holder = &report.suspects[2];
+        assert_eq!(names(holder), [(StackReason::Suspect, "jblock-holder".into()), (StackReason::Local, "main".into())], "{v}");
+        let st = &holder.stacks[0];
+        assert_eq!(st.frames.len() as u32, st.thread.frames, "{v}: complete stack");
+        assert_eq!(st.marked, [level3], "{v}");
+        let f = &st.frames[level3 as usize];
+        assert_eq!(f.frame.as_ref().unwrap().method, "level3", "{v}");
+        assert!(f.locals.iter().any(|l| l.object.class_name == "byte[]" && l.object.retained_bytes >= 2 << 20), "{v}");
+        // main() keeps a reference to the holder thread in a local.
+        let main = &holder.stacks[1];
+        assert_eq!(main.marked.len(), 1, "{v}");
+        assert_eq!(main.frames[main.marked[0] as usize].frame.as_ref().unwrap().method, "main", "{v}");
+        // A thread group's largest member: its own locals are not "held".
+        let group = &report.suspects[1];
+        assert_eq!(group.kind, SuspectKind::Class);
+        assert_eq!(group.stacks.len(), 1, "{v}: {:?}", names(group));
+        assert!(group.stacks[0].marked.is_empty(), "{v}");
+        // Only the largest suspects.
+        assert!(report.suspects.iter().skip(FULL_STACK_SUSPECTS).all(|s| s.stacks.is_empty()));
+        assert!(report.suspects.iter().all(|s| s.stacks.len() <= MAX_STACKS));
+    }
+}

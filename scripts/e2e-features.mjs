@@ -1963,7 +1963,9 @@ FEATURE_CHECKS["feat-090"] = {
     () => ({
       ok:
         containsAll("web/src/App.tsx", ["splitHeapFiles(files)", 'data-testid="heap-cancel"', 'data-testid="heap-progress"', "t(\"heap.crashed\")"]) &&
-        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-histogram"', 'data-testid="heap-arrays"', 'data-testid="heap-roots"', 'data-testid="heap-threads"', "heapHistogram("]) &&
+        containsAll("web/src/HeapResults.tsx", ['data-testid="heap-histogram"', 'data-testid="heap-arrays"', 'data-testid="heap-roots"', 'data-testid="heap-threads"', "backend.histogram("]) &&
+        // feat-102: the views query a backend; the worker's routes heapHistogram().
+        contains("web/src/heapAnalyzer.ts", "histogram: heapHistogram,") &&
         ["en", "zh", "pt", "es", "nl", "fr", "ja", "ko"].every((l) => contains("web/src/i18n/heapMessages.ts", `const heap${l[0].toUpperCase()}${l[1]}: HeapCatalog`) || l === "en") &&
         contains("README.md", "HPROF 堆转储分析"),
       detail: "heap detected before the binary skip, progress + cancel overlay, heap report page, 8 locales, README",
@@ -2220,6 +2222,40 @@ FEATURE_CHECKS["feat-101"] = {
           containsAll(`web/src/i18n/locales/${l}.ts`, ['"app.sampleThread"', '"app.sampleGc"', '"app.sampleHeap"', '"app.sampleHeapHint"']),
         ),
       detail: "one Load sample menu (thread dump / GC log / heap dump) in 8 locales",
+    }),
+  ],
+};
+
+FEATURE_CHECKS["feat-102"] = {
+  cargo: ["top_suspects_carry_complete_stacks", "suspects_match_eclipse_mat", "cli_heap_leak_suspects", "cli_heap_gzip_inputs", "cli_heap_text_report"],
+  static: [
+    nodeScriptCheck("scripts/test-heap-report.mjs", "CLI heap reports: sniffing, parsing, report backend (fixture jdk8-threads.report.json.gz)"),
+    nodeScriptCheck("scripts/test-import-files.mjs", "import-files tests (heap dumps still split first)"),
+    () => ({
+      ok:
+        containsAll("crates/jblock-heap/src/suspects.rs", ["pub const FULL_STACK_SUSPECTS: usize = 4;", "pub struct SuspectStack", "fn suspect_stacks("]) &&
+        containsAll("src/cli/heap.rs", ["fn render_suspect_stack(", "struct HeapJson<'a>", "generator: &'a str"]) &&
+        containsAll("web/src/heapTypes.ts", ["export const FULL_STACK_SUSPECTS = 4;", "stacks: SuspectStack[];"]),
+      detail: "complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/HeapResults.tsx", ["function SuspectStackView(", "HeapBackendContext", 'data-testid="heap-report-hint"', 'data-testid="heap-report-banner"', "heap-suspect-share"]) &&
+        containsAll("web/src/App.tsx", ["openHeapReport", "parseHeapReport", "report={heapReport}"]) &&
+        contains("web/src/importFiles.ts", "export async function isHeapReportFile(") &&
+        contains("web/src/heapAnalyzer.ts", "export const workerBackend: HeapBackend") &&
+        ["en", "zh", "pt", "es", "nl", "fr", "ja", "ko"].length === 8 &&
+        (readText("web/src/i18n/heapMessages.ts").match(/"heap\.report\.banner"/g) ?? []).length === 8 &&
+        (readText("web/src/i18n/heapMessages.ts").match(/"heap\.suspects\.stackMarked"/g) ?? []).length === 8,
+      detail: "web: suspect stacks, metrics-first cards, CLI report import (any dump size), hints, 8 locales",
+    }),
+    () => ({
+      ok:
+        containsAll("web/src/Results.tsx", ['className="state-share"', "formatStateShare("]) &&
+        contains("web/src/GcDistCharts.tsx", "formatPct((100 * c.total_pause_ms) / all)") &&
+        contains("src/cli/gc.rs", '"%", "Total", "Count", "Max"') &&
+        contains("src/cli/render.rs", "Share and count first, one state per line."),
+      detail: "metrics on the left: thread states and GC causes (web, HTML export, CLI)",
     }),
   ],
 };

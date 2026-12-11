@@ -1,4 +1,4 @@
-import { aggregateContention, buildFindings, threadHasWaitingOn } from "./analysisUi";
+import { aggregateContention, buildFindings, formatStateShare, threadHasWaitingOn } from "./analysisUi";
 import { buildFlameTree, renderFlameSvg } from "./flamegraph";
 import { htmlLangFor, type Locale, type TranslateFn } from "./i18n";
 import appCss from "./index.css?inline";
@@ -34,6 +34,7 @@ export function buildReportHtml(
   contentSha256 = "",
 ): string {
   const maxState = Math.max(1, ...analysis.state_counts.map((s) => s.count));
+  const totalStates = analysis.state_counts.reduce((a, s) => a + s.count, 0);
   const findings = buildFindings(analysis, t);
   const groups = aggregateContention(analysis.blocked_edges);
   const htmlLang = htmlLangFor(locale);
@@ -95,11 +96,12 @@ export function buildReportHtml(
       (s) => `
       <li>
         <div class="state-row">
+          <span class="state-share">${formatStateShare(s.count, totalStates)}</span>
+          <span class="state-count">${s.count}</span>
           <span class="state-name">${escapeHtml(s.state)}</span>
           <span class="bar-track"><span class="bar-fill" style="width:${
             (s.count / maxState) * 100
           }%;background:${STATE_COLORS[s.state] ?? "#64748b"}"></span></span>
-          <span class="state-count">${s.count}</span>
         </div>
       </li>`,
     )

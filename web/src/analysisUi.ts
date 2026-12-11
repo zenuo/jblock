@@ -683,3 +683,10 @@ export function sortThreads(
     return a.name.localeCompare(b.name);
   });
 }
+
+/** Share of all threads in one state, as shown left of the state (`40%`, `<1%`). */
+export function formatStateShare(count: number, total: number): string {
+  if (total <= 0 || count <= 0) return "0%";
+  const pct = (100 * count) / total;
+  return pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+}

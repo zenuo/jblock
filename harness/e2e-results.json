@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-10T12:49:35.351Z",
+  "generated_at": "2026-12-11T03:50:38.475Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
-    "total": 101,
-    "pass": 101,
+    "total": 102,
+    "pass": 102,
     "fail": 0,
     "cargo_status": 0,
-    "cargo_passed": 261,
+    "cargo_passed": 262,
     "cargo_failed": [],
     "web_ok": null,
     "unmapped_checks": []
@@ -3418,6 +3418,64 @@
           "name": "static:one Load sample menu (thread dump / GC log / heap dump) in 8 locales",
           "ok": true,
           "detail": "one Load sample menu (thread dump / GC log / heap dump) in 8 locales"
+        }
+      ]
+    },
+    {
+      "id": "feat-102",
+      "name": "Heap leak suspects for any dump size on the web; complete stacks of the top 4 suspects; metrics on the left",
+      "status_in_list": "done",
+      "ok": true,
+      "checks": [
+        {
+          "name": "cargo:top_suspects_carry_complete_stacks",
+          "ok": true,
+          "detail": "passed as suspects::tests::top_suspects_carry_complete_stacks"
+        },
+        {
+          "name": "cargo:suspects_match_eclipse_mat",
+          "ok": true,
+          "detail": "passed as suspects::tests::suspects_match_eclipse_mat"
+        },
+        {
+          "name": "cargo:cli_heap_leak_suspects",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_leak_suspects"
+        },
+        {
+          "name": "cargo:cli_heap_gzip_inputs",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_gzip_inputs"
+        },
+        {
+          "name": "cargo:cli_heap_text_report",
+          "ok": true,
+          "detail": "passed as cli::tests::cli_heap_text_report"
+        },
+        {
+          "name": "static:CLI heap reports: sniffing, parsing, report backend (fixture jdk8-threads.report.json.gz)",
+          "ok": true,
+          "detail": "CLI heap reports: sniffing, parsing, report backend (fixture jdk8-threads.report.json.gz)"
+        },
+        {
+          "name": "static:import-files tests (heap dumps still split first)",
+          "ok": true,
+          "detail": "import-files tests (heap dumps still split first)"
+        },
+        {
+          "name": "static:complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version",
+          "ok": true,
+          "detail": "complete stacks of the largest 4 suspects (Rust, CLI text + JSON, TS types); JSON leads with generator / version"
+        },
+        {
+          "name": "static:web: suspect stacks, metrics-first cards, CLI report import (any dump size), hints, 8 locales",
+          "ok": true,
+          "detail": "web: suspect stacks, metrics-first cards, CLI report import (any dump size), hints, 8 locales"
+        },
+        {
+          "name": "static:metrics on the left: thread states and GC causes (web, HTML export, CLI)",
+          "ok": true,
+          "detail": "metrics on the left: thread states and GC causes (web, HTML export, CLI)"
         }
       ]
     }

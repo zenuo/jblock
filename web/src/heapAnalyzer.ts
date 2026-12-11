@@ -8,6 +8,7 @@
  */
 
 import { supportsMemory64, type HeapEngine } from "./heapEngine";
+import type { HeapBackend } from "./heapReport";
 import type { HeapPhase, HeapWorkerRequest, HeapWorkerResponse } from "./heapProtocol";
 import type {
   HeapAnalysis,
@@ -183,3 +184,16 @@ export function cancelHeap(): void {
   worker = null;
   rejectAll(new HeapCancelled());
 }
+
+/** The heap views' queries against the worker's session (feat-102: or a CLI report). */
+export const workerBackend: HeapBackend = {
+  report: false,
+  histogram: heapHistogram,
+  dominators: heapDominators,
+  retained: heapRetained,
+  path: heapPath,
+  threads: heapThreads,
+  threadDetails: heapThreadDetails,
+  suspects: heapSuspects,
+  threadLeaks: heapThreadLeaks,
+};

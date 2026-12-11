@@ -223,8 +223,19 @@ pub fn render_gc_text(report: &GcReport, stitched: &Stitched, labels: &[String],
 
         if opts.sections.contains(&Section::Causes) && !s.causes.is_empty() {
             out.push_str(&style.bold("Causes\n"));
+            // Share of the total pause time first, then the numbers, the cause last.
+            let all: f64 = s.causes.iter().map(|c| c.total_pause_ms).sum();
+            out.push_str(&format!("  {:>6}  {:>10}  {:>7}  {:>10}  Cause\n", "%", "Total", "Count", "Max"));
             for c in s.causes.iter().take(limit) {
-                out.push_str(&format!("  {:<34} {:>6}×  total {:>10}  max {:>10}\n", c.cause, c.count, fmt_ms(c.total_pause_ms), fmt_ms(c.max_pause_ms)));
+                let share = if all > 0.0 { 100.0 * c.total_pause_ms / all } else { 0.0 };
+                out.push_str(&format!(
+                    "  {:>5.1}%  {:>10}  {:>6}×  {:>10}  {}\n",
+                    share,
+                    fmt_ms(c.total_pause_ms),
+                    c.count,
+                    fmt_ms(c.max_pause_ms),
+                    c.cause
+                ));
             }
         }
 
