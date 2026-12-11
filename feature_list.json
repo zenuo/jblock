@@ -557,7 +557,7 @@
         "Results stack/panel spacing is tighter under has-results",
         "./init.sh green; e2e FEATURE_CHECKS for feat-051"
       ],
-      "evidence": "index.css .app.has-results max-width 1440px + tighter padding/gaps; home remains 980px; e2e feat-051"
+      "evidence": "index.css .app.has-results max-width 1440px + tighter padding/gaps; home remains 980px; e2e feat-051; widened to min(2560px, 100%) by feat-103"
     },
     {
       "id": "feat-052",
@@ -589,7 +589,7 @@
         "Export keeps class=\"app report\"; home empty state remains 980px",
         "./init.sh green; e2e FEATURE_CHECKS for feat-053"
       ],
-      "evidence": "index.css .app.report grouped with .app.has-results width/padding + panel density; e2e feat-053"
+      "evidence": "index.css .app.report grouped with .app.has-results width/padding + panel density; e2e feat-053; widened to min(2560px, 100%) by feat-103"
     },
     {
       "id": "feat-054",
@@ -1378,6 +1378,25 @@
         "Share / size columns lead the CLI and web heap views, thread states and GC causes; 8 locales"
       ],
       "evidence": "crates/jblock-heap/src/suspects.rs: SuspectStack / StackReason, suspect_stacks() for the largest FULL_STACK_SUSPECTS = 4 (≤ 3 threads, memoized dominator walks); test top_suspects_carry_complete_stacks (JDK 21 / 8: jblock-holder 12 frames with level3 marked, main holding the thread, static suspect without stack, group member not marked). CLI: render_suspect_stack (all frames, ▶, locals with share/size first), metric-first tables, HT finding lines, thread-dump SUMMARY and GC causes; JSON via HeapJson (generator, version first; compressed; all thread frames; 200 rows); cli_heap_leak_suspects / cli_heap_gzip_inputs / cli_heap_text_report updated. Web: heapReport.ts (sniff head/tail, parse, report backend, queries) + HeapBackendContext in HeapResults; App opens reports from any import path; too-large banner and worker-crash error carry `jblock <dump> -j > <dump>.json`; SuspectStackView, metric-first cards / rows / tables; thread states + GC causes (page and HTML export); 8 locales. scripts/test-heap-report.mjs on tests/fixtures/heap/jdk8-threads.report.json.gz. Browser (Chrome, production build): check-102.mjs small + 4.0 GB corpus (wasm32 hint, CLI report 99.2%, wasm64 suspects after 27.1 s), no page errors. ./init.sh exit 0, e2e 102/102. > 3 GB with thread-held suspects: scripts/heap-capture/StackLeakWorkload.java (`capture-heap-dumps.sh stacks`) → 3.8 GB dump; CLI and Chrome 157 (in-page wasm64 and CLI JSON report, check-102-big-stacks.mjs) show complete stacks for all 4 suspects (13/12/10/3 frames) with the holding frame ▶ and local ◀ (SuspectStack.held). Firefox / Edge not verified. Follow-up (user's 8.5 GB dump needed 12.0x GiB vs the 12 GiB budget): wasm64 budget per browser — Chromium 15 GiB (S1: 16,128 MiB), Firefox / others 12 GiB (heapEngine.ts wasm64Budget, scripts/test-heap-engine.mjs); engine label shows the budget. Chrome 157: 8.45 GB / 156 M objects → suspects after 60 s; 11.5 GB / 217 M objects (estimate 13.54 GiB) → suspects after 85 s, peak renderer RSS 12.76 GiB. Analysis-failed banner also offers the CLI report command."
+    },
+    {
+      "id": "feat-103",
+      "name": "Results toolbar in the logo row; results width sized for full tables",
+      "description": "Results page: the Choose files / Add files / Choose folder / Paste (+ Export HTML, file name) toolbar moves into the top logo row instead of a separate card below it, saving vertical space. The .app.has-results (and .app.report) shell uses the viewport width (capped at 2560px instead of 1440px) and tables fill their panel, wrapping long text cells instead of growing past it, so all columns show on one screen; the GC event grid sizes its 9 columns by content above small minimums.",
+      "dependencies": [
+        "feat-043",
+        "feat-044",
+        "feat-051",
+        "feat-053"
+      ],
+      "status": "done",
+      "acceptance": [
+        "With results showing, the workspace toolbar sits in the logo row between the brand and the header icons (no separate toolbar card); the file name shrinks first; on screens ≤ 960px the toolbar takes its own row",
+        ".app.has-results / .app.report max-width min(2560px, 100%); .table-scroll tables are width 100% and wrap long cells; heap object cells keep table layout",
+        "All GC event columns visible without horizontal scroll at 1280 / 1440 / 1920px (cells ellipsize with full text in the title)",
+        "./init.sh green; e2e FEATURE_CHECKS for feat-103"
+      ],
+      "evidence": "App.tsx: workspace-toolbar inside .app-header-row; index.css: flat toolbar, compact buttons, .dump-filename flex 1 1 0 / min 4rem, ≤ 960px own row; .app.has-results,.app.report max-width min(2560px, 100%); .table-scroll > table width 100%; .heap-dom-object flex row moved to inner .heap-dom-object-line (min 12rem, was 22rem on the td); GcEventTable columnTemplate (--gc-cols, minmax(min, content em)), titles on cause / old / CPU. Headless Chrome (vite preview, puppeteer-core): content starts at 75px instead of 150px (GC view 143 vs 219) at 1280 / 1440 / 1920; header 51px in all 8 locales at ≥ 1280px (≥ 1024px except ja / fr / pt / nl at 961px, which wrap to 74–78px), no header overflow; real inputs (deadlock_real_jstack.txt, corpus-100m.hprof, local JDK 8 gc.log) and the 3 samples: no table scrolls horizontally at 1280 / 1440 / 1920 (GC events were 1416px in a 976 / 1134px panel; sample heap thread table 1128 / 976px); results panel width at 1920px 1614px (was 1134px)."
     }
   ]
 }

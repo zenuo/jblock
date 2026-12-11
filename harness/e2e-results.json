@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-11T07:21:47.217Z",
+  "generated_at": "2026-12-11T12:43:45.105Z",
   "root": "/home/tom/develop/jblock",
   "summary": {
-    "total": 102,
-    "pass": 102,
+    "total": 103,
+    "pass": 103,
     "fail": 0,
     "cargo_status": 0,
     "cargo_passed": 262,
@@ -1665,9 +1665,9 @@
       "ok": true,
       "checks": [
         {
-          "name": "static:home shell 980px; results workspace widens to 1440px",
+          "name": "static:home shell 980px; results workspace widens to the viewport (2560px cap, feat-103)",
           "ok": true,
-          "detail": "home shell 980px; results workspace widens to 1440px"
+          "detail": "home shell 980px; results workspace widens to the viewport (2560px cap, feat-103)"
         },
         {
           "name": "static:tighter results stack + panel padding under has-results",
@@ -1701,9 +1701,9 @@
       "ok": true,
       "checks": [
         {
-          "name": "static:export .app.report shares 1440px denser shell with has-results",
+          "name": "static:export .app.report shares the wide denser shell with has-results",
           "ok": true,
-          "detail": "export .app.report shares 1440px denser shell with has-results"
+          "detail": "export .app.report shares the wide denser shell with has-results"
         },
         {
           "name": "static:report panels denser; home shell stays 980px",
@@ -3476,6 +3476,34 @@
           "name": "static:metrics on the left: thread states and GC causes (web, HTML export, CLI)",
           "ok": true,
           "detail": "metrics on the left: thread states and GC causes (web, HTML export, CLI)"
+        }
+      ]
+    },
+    {
+      "id": "feat-103",
+      "name": "Results toolbar in the logo row; results width sized for full tables",
+      "status_in_list": "done",
+      "ok": true,
+      "checks": [
+        {
+          "name": "static:results toolbar (choose / add / folder / paste) sits in the logo row, before the header icons",
+          "ok": true,
+          "detail": "results toolbar (choose / add / folder / paste) sits in the logo row, before the header icons"
+        },
+        {
+          "name": "static:flat inline toolbar; filename shrinks first; own row on narrow screens",
+          "ok": true,
+          "detail": "flat inline toolbar; filename shrinks first; own row on narrow screens"
+        },
+        {
+          "name": "static:results shell up to 2560px; tables fill the panel and wrap long cells; heap object cells stay table cells",
+          "ok": true,
+          "detail": "results shell up to 2560px; tables fill the panel and wrap long cells; heap object cells stay table cells"
+        },
+        {
+          "name": "static:GC event columns sized by content above small minimums (all 9 fit a ~900px panel)",
+          "ok": true,
+          "detail": "GC event columns sized by content above small minimums (all 9 fit a ~900px panel)"
         }
       ]
     }

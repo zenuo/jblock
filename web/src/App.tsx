@@ -665,6 +665,43 @@ export default function App() {
             />
             <span className="brand-name">jblock</span>
           </a>
+          {hasResults && (
+            <section
+              className="workspace-toolbar controls"
+              data-testid="workspace-toolbar"
+              aria-label={t("home.toolbarLabel")}
+            >
+              {chooseDumpControl}
+              {addFilesControl}
+              {chooseFolderControl}
+              {pasteClipboardControl}
+              {showThread && analysis && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    exportHtml(analysis, sourceName, t, locale, selectedDigest)
+                  }
+                  disabled={busy}
+                >
+                  {t("app.exportHtml")}
+                </button>
+              )}
+              {showThread && selectedDumpName && (
+                <span
+                  className="dump-filename"
+                  data-testid="dump-filename"
+                  title={
+                    selectedDigest
+                      ? t("app.sha256", { hash: selectedDigest })
+                      : undefined
+                  }
+                >
+                  <span>{selectedDumpName}</span>
+                </span>
+              )}
+            </section>
+          )}
           <div className="header-actions">
             <LanguageMenu />
             <HelpButton onClick={openHelp} />
@@ -703,43 +740,6 @@ export default function App() {
         </div>
       </section>
 
-      {hasResults && (
-        <section
-          className="workspace-toolbar controls"
-          data-testid="workspace-toolbar"
-          aria-label={t("home.toolbarLabel")}
-        >
-          {chooseDumpControl}
-          {addFilesControl}
-          {chooseFolderControl}
-          {pasteClipboardControl}
-          {showThread && analysis && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                exportHtml(analysis, sourceName, t, locale, selectedDigest)
-              }
-              disabled={busy}
-            >
-              {t("app.exportHtml")}
-            </button>
-          )}
-          {showThread && selectedDumpName && (
-            <span
-              className="dump-filename"
-              data-testid="dump-filename"
-              title={
-                selectedDigest
-                  ? t("app.sha256", { hash: selectedDigest })
-                  : undefined
-              }
-            >
-              {selectedDumpName}
-            </span>
-          )}
-        </section>
-      )}
 
       {views.length > 1 && (
         <div

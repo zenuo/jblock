@@ -576,22 +576,24 @@ function DominatorTree({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (
           <td className="num">{formatBytes(r.shallow_bytes)}</td>
           <td className="num">{r.children > 0 ? formatCount(r.children) : ""}</td>
           <td className="heap-dom-object" style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}>
-            {r.children > 0 && !backend.report ? (
-              <button
-                type="button"
-                className="heap-expander"
-                aria-expanded={!!open[r.index]}
-                aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
-                data-testid={`heap-dom-expand-${r.index}`}
-                onClick={() => toggle(r)}
-              >
-                {open[r.index] ? "▾" : "▸"}
-              </button>
-            ) : (
-              <span className="heap-expander-spacer" />
-            )}
-            <span className="mono heap-class">{objectLabel(r)}</span>
-            <span className="mono heap-object-id">{formatObjectId(r.object_id)}</span>
+            <div className="heap-dom-object-line">
+              {r.children > 0 && !backend.report ? (
+                <button
+                  type="button"
+                  className="heap-expander"
+                  aria-expanded={!!open[r.index]}
+                  aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
+                  data-testid={`heap-dom-expand-${r.index}`}
+                  onClick={() => toggle(r)}
+                >
+                  {open[r.index] ? "▾" : "▸"}
+                </button>
+              ) : (
+                <span className="heap-expander-spacer" />
+              )}
+              <span className="mono heap-class">{objectLabel(r)}</span>
+              <span className="mono heap-object-id">{formatObjectId(r.object_id)}</span>
+            </div>
           </td>
           <td>
             <button type="button" className="btn heap-path-btn" data-testid={`heap-path-${r.index}`} onClick={() => onPath(r)}>
@@ -1327,23 +1329,25 @@ function ThreadTable({ analysis, onPath }: { analysis: HeapAnalysis; onPath: (ro
                   <td className="num">{r.max_local_retained > 0 ? formatBytes(r.max_local_retained) : "—"}</td>
                   <td className="num">{formatBytes(r.shallow_bytes)}</td>
                   <td className="heap-dom-object">
-                    <button
-                      type="button"
-                      className="heap-expander"
-                      aria-expanded={!!open[r.index]}
-                      aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
-                      data-testid={`heap-thread-expand-${r.index}`}
-                      onClick={() => setOpen((o) => ({ ...o, [r.index]: !o[r.index] }))}
-                    >
-                      {open[r.index] ? "▾" : "▸"}
-                    </button>
-                    <span className="heap-class">{r.name ?? "?"}</span>
-                    {r.daemon && <span className="heap-kind">{t("heap.threads.daemon")}</span>}
-                    {r.serial == null && (
-                      <span className="heap-kind" title={t("heap.threads.noRoot")}>
-                        ⓘ
-                      </span>
-                    )}
+                    <div className="heap-dom-object-line">
+                      <button
+                        type="button"
+                        className="heap-expander"
+                        aria-expanded={!!open[r.index]}
+                        aria-label={t(open[r.index] ? "heap.dominators.collapse" : "heap.dominators.expand")}
+                        data-testid={`heap-thread-expand-${r.index}`}
+                        onClick={() => setOpen((o) => ({ ...o, [r.index]: !o[r.index] }))}
+                      >
+                        {open[r.index] ? "▾" : "▸"}
+                      </button>
+                      <span className="heap-class">{r.name ?? "?"}</span>
+                      {r.daemon && <span className="heap-kind">{t("heap.threads.daemon")}</span>}
+                      {r.serial == null && (
+                        <span className="heap-kind" title={t("heap.threads.noRoot")}>
+                          ⓘ
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="mono">{stateLabel(r.state)}</td>
                   <td className="num">{r.frames}</td>

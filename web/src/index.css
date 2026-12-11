@@ -43,11 +43,13 @@ body {
   position: relative;
 }
 
-/* Results workspace + HTML export: use more of the viewport (less side gutter
-   than the home shell). Keep both in sync (feat-051 / feat-053). */
+/* Results workspace + HTML export: use the viewport width (less side gutter
+   than the home shell) so wide tables show all their columns on one screen;
+   capped only on ultra-wide monitors. Keep both in sync (feat-051 / feat-053 /
+   feat-103). */
 .app.has-results,
 .app.report {
-  max-width: min(1440px, 100%);
+  max-width: min(2560px, 100%);
   padding: 0.75rem clamp(0.75rem, 1.5vw, 1.25rem) 2.25rem;
 }
 
@@ -67,11 +69,6 @@ body {
 
 .app.has-results .app-header {
   border-bottom-color: var(--border);
-}
-
-.app.has-results .workspace-toolbar {
-  margin-bottom: var(--space-2);
-  padding: 0.55rem 0.85rem;
 }
 
 .app.has-results .results {
@@ -428,19 +425,37 @@ a.btn.icon-btn {
   font-weight: 400;
 }
 
+/* Results workspace actions live in the logo row (between brand and the
+   header icons) so they take no extra vertical space. */
 .workspace-toolbar {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: var(--shadow-soft);
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
   animation: toolbar-in 220ms var(--ease-out);
   align-items: center;
 }
 
+.workspace-toolbar > .btn {
+  flex-shrink: 0;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.app-header-row > .brand,
+.app-header-row > .header-actions {
+  flex-shrink: 0;
+}
+
+/* Takes the toolbar's spare width (right-aligned, ellipsized) so it only
+   wraps to its own line when not even 4rem is left. */
 .dump-filename {
   margin-left: auto;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: 4rem;
   max-width: min(28rem, 100%);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -453,7 +468,24 @@ a.btn.icon-btn {
   display: flex;
   align-items: center;
   align-self: center;
-  min-height: 2.5rem;
+}
+
+@media (max-width: 960px) {
+  .app-header-row:has(> .workspace-toolbar) {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .app-header-row > .workspace-toolbar {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+.dump-filename > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .report-source-name {
@@ -732,10 +764,11 @@ table {
   overscroll-behavior-x: contain;
 }
 
-/* Allow wide tables to scroll instead of being clipped by the panel. */
+/* Tables fill the panel and wrap long text cells (class / thread names, locks)
+   so every column stays on screen; only a table whose columns cannot shrink
+   that far scrolls instead of being clipped by the panel. */
 .table-scroll > table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
 }
 
 .threads-table {
@@ -744,11 +777,10 @@ table {
   min-width: 0;
 }
 
-/* In export / scroll containers, prefer natural width so overflow can scroll. */
+/* In export / scroll containers, size columns by content and wrap long cells. */
 .table-scroll > .threads-table {
   table-layout: auto;
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
 }
 
 .table-scroll > .threads-table th,
@@ -2805,13 +2837,33 @@ th {
   width: 6rem;
 }
 
+/* All nine columns are sized to their content (--gc-cols, set from the loaded
+   rows by GcEventTable) above small minimums, so they fit a ~900px panel
+   (1280px screen with the section nav). A narrower row shrinks the longest
+   columns first (cells ellipsize; the title has the full text); spare width
+   goes between the columns. */
+.gc-event-scroll {
+  --gc-time: 3.5rem;
+  --gc-min: 51.5rem;
+}
+
+.gc-event-scroll.is-wall {
+  --gc-time: 9.5rem;
+  --gc-min: 57.5rem;
+}
+
 .gc-event-grid {
   display: grid;
-  grid-template-columns: 9.5rem 4rem minmax(11rem, 1.4fr) minmax(9rem, 1fr) 5.5rem minmax(13rem, 1.3fr) minmax(11rem, 1fr) 11rem minmax(8rem, 0.8fr);
+  grid-template-columns: var(
+    --gc-cols,
+    minmax(var(--gc-time), 6fr) minmax(2.5rem, 3fr) minmax(6rem, 20fr) minmax(6rem, 18fr)
+      minmax(3.5rem, 7fr) minmax(9rem, 27fr) minmax(4rem, 20fr) minmax(6rem, 26fr) minmax(5rem, 20fr)
+  );
+  justify-content: space-between;
   align-items: center;
-  column-gap: 0.75rem;
+  column-gap: 0.6rem;
   font-size: 0.78rem;
-  min-width: 1100px;
+  min-width: var(--gc-min);
 }
 
 .gc-event-head {
@@ -2844,7 +2896,7 @@ th {
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
-  min-width: 1100px;
+  min-width: var(--gc-min);
   border-bottom: 1px solid var(--border);
 }
 
@@ -3121,11 +3173,12 @@ th {
   margin: 0 0 var(--space-2);
 }
 
-.heap-dom-object {
+/* The flex row sits inside the cell so the <td> keeps its table layout. */
+.heap-dom-object-line {
   display: flex;
   align-items: baseline;
   gap: 0.45rem;
-  min-width: 22rem;
+  min-width: 12rem;
 }
 
 .heap-expander,

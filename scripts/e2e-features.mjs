@@ -1017,9 +1017,9 @@ FEATURE_CHECKS["feat-051"] = {
     () => ({
       ok:
         contains("web/src/index.css", ".app.has-results") &&
-        contains("web/src/index.css", "1440px") &&
+        contains("web/src/index.css", "min(2560px, 100%)") &&
         contains("web/src/index.css", "max-width: 980px"),
-      detail: "home shell 980px; results workspace widens to 1440px",
+      detail: "home shell 980px; results workspace widens to the viewport (2560px cap, feat-103)",
     }),
     () => ({
       ok:
@@ -1058,9 +1058,9 @@ FEATURE_CHECKS["feat-053"] = {
       ok:
         contains("web/src/index.css", ".app.has-results,") &&
         contains("web/src/index.css", ".app.report") &&
-        contains("web/src/index.css", "1440px") &&
+        contains("web/src/index.css", "min(2560px, 100%)") &&
         contains("web/src/export.ts", 'class="app report"'),
-      detail: "export .app.report shares 1440px denser shell with has-results",
+      detail: "export .app.report shares the wide denser shell with has-results",
     }),
     () => ({
       ok:
@@ -2259,6 +2259,59 @@ FEATURE_CHECKS["feat-102"] = {
         contains("src/cli/gc.rs", '"%", "Total", "Count", "Max"') &&
         contains("src/cli/render.rs", "Share and count first, one state per line."),
       detail: "metrics on the left: thread states and GC causes (web, HTML export, CLI)",
+    }),
+  ],
+};
+
+FEATURE_CHECKS["feat-103"] = {
+  cargo: [],
+  static: [
+    () => {
+      const app = readText("web/src/App.tsx");
+      const header = app.indexOf('className="app-header-row"');
+      const toolbar = app.indexOf('className="workspace-toolbar controls"');
+      const actions = app.indexOf('className="header-actions"');
+      return {
+        ok: header >= 0 && header < toolbar && toolbar < actions && app.indexOf("</header>") > actions,
+        detail: "results toolbar (choose / add / folder / paste) sits in the logo row, before the header icons",
+      };
+    },
+    () => {
+      const css = readText("web/src/index.css");
+      const toolbar = css.match(/^\.workspace-toolbar\s*\{([^}]*)\}/m);
+      const filename = css.match(/^\.dump-filename\s*\{([^}]*)\}/m);
+      return {
+        ok:
+          Boolean(toolbar) &&
+          !/background\s*:|box-shadow\s*:|border\s*:/i.test(toolbar[1]) &&
+          Boolean(filename) &&
+          /min-width\s*:\s*4rem/.test(filename[1]) &&
+          /\.app-header-row > \.workspace-toolbar\s*\{[^}]*order\s*:\s*3/.test(css),
+        detail: "flat inline toolbar; filename shrinks first; own row on narrow screens",
+      };
+    },
+    () => {
+      const css = readText("web/src/index.css");
+      const table = css.match(/^\.table-scroll > table\s*\{([^}]*)\}/m);
+      return {
+        ok:
+          contains("web/src/index.css", "max-width: min(2560px, 100%)") &&
+          Boolean(table) &&
+          /width\s*:\s*100%/.test(table[1]) &&
+          !/max-content/.test(table[1]) &&
+          contains("web/src/index.css", ".heap-dom-object-line") &&
+          !/^\.heap-dom-object\s*\{/m.test(css),
+        detail: "results shell up to 2560px; tables fill the panel and wrap long cells; heap object cells stay table cells",
+      };
+    },
+    () => ({
+      ok:
+        contains("web/src/GcEventTable.tsx", "function columnTemplate") &&
+        contains("web/src/GcEventTable.tsx", '"--gc-cols"') &&
+        contains("web/src/index.css", "var(\n    --gc-cols") &&
+        contains("web/src/index.css", "--gc-min: 51.5rem") &&
+        !contains("web/src/index.css", "min-width: 1100px"),
+      detail: "GC event columns sized by content above small minimums (all 9 fit a ~900px panel)",
     }),
   ],
 };

@@ -3,6 +3,47 @@
 ## Current State
 
 **Last Updated:** 2026-12-11
+**Active Feature:** feat-103 results toolbar in the logo row; results width sized for full tables — done
+
+### What's Done
+
+- [x] Results page: Choose files / Add files / Choose folder / Paste (+ Export HTML, file name) moved from the separate toolbar card into the logo row (`App.tsx` `.app-header-row`); flat compact buttons, file name takes the spare width and ellipsizes first, own row at ≤ 960px. Content now starts at 75px instead of 150px.
+- [x] Width: `.app.has-results` / `.app.report` max-width `min(2560px, 100%)` (was 1440px); `.table-scroll > table` width 100% (was max-content) so long cells wrap instead of widening the table; heap object cells (`.heap-dom-object`) no longer `display: flex` on the `<td>` (inner `.heap-dom-object-line`, min 12rem instead of 22rem); GC event grid columns sized by content (`columnTemplate` → `--gc-cols`) above small minimums, titles on cause / old / CPU.
+
+### What's In Progress
+
+- [ ] (none)
+
+### What's Next
+
+1. Publish: push `main` — outward-facing, ask first.
+2. Firefox / Safari not checked for the header + grid changes (Chrome only).
+
+### Decisions Made
+
+- GC rows are separate absolutely-positioned grids (virtualized), so columns cannot use auto / max-content; widths come from the first page of the current query (stable while scrolling) as `minmax(min, chars × em)`, and grid's equal growth completes short columns first. Spare width goes between columns (`justify-content: space-between`).
+- Tables fill the panel and wrap rather than scroll: "all columns on one screen" wins over single-line cells; a table still scrolls when its columns' minimum widths exceed the panel.
+
+### Unresolved Risks
+
+- At 1280px the longest GC columns (heap / old / CPU / source) ellipsize; full text is in the cell title. At 961–1023px, ja / fr / pt / nl headers wrap the file name (74–78px tall).
+
+## Evidence of Completion
+
+```text
+$ ./init.sh   # exit=0
+cargo test --workspace --features cli: 199 + 63 passed; 0 failed
+pnpm wasm / lint / typecheck / build: ok
+node scripts/e2e-features.mjs --skip-web: 103/103 features PASS
+Headless Chrome (vite preview :4317, /tmp/jblock-browser/measure2.mjs, header-locales.mjs, gc-shot.mjs):
+  before: content top 150px (GC 219), toolbar card at 75px; GC events 1416px in 976/1134px panels; app 1440px at 1920
+  after:  content top 75px (GC 143), toolbar in header (51px, all 8 locales at >= 1280, no overflow at 700-1440);
+          no horizontal table scroll at 1280/1440/1920 (threads, GC, heap: sample + corpus-100m.hprof); panel 1614px at 1920
+```
+
+## Previous Session (2026-12-11, feat-102 heap leak suspects)
+
+**Last Updated:** 2026-12-11
 **Active Feature:** feat-102 heap leak suspects for any dump size on the web; complete stacks of the top 4 suspects; metrics (share / size) on the left — done
 
 ### What's Done

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { gcEvents } from "./analyzer";
 import { formatKb, formatMs, formatWall } from "./gcFormat";
 import type { TimeAxis } from "./gcCharts";
@@ -43,6 +43,63 @@ function toEventQuery(q: TableQuery, range: [number, number] | null, offset: num
     sort: q.sort,
     desc: q.desc,
   };
+}
+
+function flagsText(r: EventRow, t: (key: MessageKey) => string): string {
+  return [
+    r.flags.evacuation_failure && t("gc.flag.evacuationFailure"),
+    r.flags.promotion_failed && t("gc.flag.promotionFailed"),
+    r.flags.concurrent_mode_failure && t("gc.flag.concurrentModeFailure"),
+    r.flags.allocation_stall && t("gc.flag.allocationStall"),
+    r.flags.degenerated && t("gc.flag.degenerated"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function timeText(r: EventRow, axis: TimeAxis): string {
+  return axis === "wall" && r.wall_ms != null ? formatWall(r.wall_ms) : formatMs(r.time_ms);
+}
+
+/** Smallest width (rem) of each column; beyond it the columns grow toward their content. */
+const COL_MIN_REM = [3.5, 2.5, 6, 6, 3.5, 9, 4, 6, 5];
+/** Columns in the proportional font (narrower per character than the monospace ones). */
+const SANS_COLS = new Set([2, 3]);
+
+/**
+ * Grid columns from the longest text of each column in `rows`: each grows from
+ * its minimum toward its content width (the grid grows all columns equally,
+ * so short columns are complete first and only the longest ones ellipsize when
+ * the row is narrower than the content; the cell title has the full text).
+ */
+function columnTemplate(rows: EventRow[], axis: TimeAxis, names: string[], t: (key: MessageKey) => string): string {
+  const longest = new Array<number>(COL_MIN_REM.length).fill(0);
+  for (const r of rows) {
+    const flags = flagsText(r, t);
+    const cells = [
+      timeText(r, axis),
+      r.gc_id == null ? "—" : String(r.gc_id),
+      flags ? `${r.name} ⚠ ${flags}` : r.name,
+      r.cause ?? "—",
+      formatMs(r.duration_ms),
+      memCell(r.heap),
+      memCell(r.old),
+      cpuCell(r) ?? "—",
+      `${names[r.file_index] ?? "?"}:${r.line}`,
+    ];
+    cells.forEach((c, i) => (longest[i] = Math.max(longest[i], c.length)));
+  }
+  return longest
+    .map((n, i) => {
+      const min = i === 0 && axis === "wall" ? 9.5 : COL_MIN_REM[i];
+      const em = SANS_COLS.has(i) ? 0.53 : 0.6;
+      return `minmax(${min}rem, calc(${(n * em).toFixed(2)}em + 2px))`;
+    })
+    .join(" ");
+}
+
+function cpuCell(r: EventRow): string | null {
+  return r.cpu ? `${formatMs(r.cpu.user_ms)} / ${formatMs(r.cpu.sys_ms)} / ${formatMs(r.cpu.real_ms)}` : null;
 }
 
 function memCell(m: MemChange | null): string {
@@ -131,23 +188,20 @@ export default function GcEventTable({
     return out;
   }, [first, last, rowAt]);
 
-  const timeLabel = (r: EventRow) =>
-    axis === "wall" && r.wall_ms != null ? formatWall(r.wall_ms) : formatMs(r.time_ms);
+  const timeLabel = (r: EventRow) => timeText(r, axis);
 
   const sortBy = (col: "time" | "duration") =>
     onQuery({ ...query, sort: col, desc: query.sort === col ? !query.desc : col === "duration" });
   const sortMark = (col: "time" | "duration") => (query.sort === col ? (query.desc ? " ↓" : " ↑") : "");
 
-  const flagsOf = (r: EventRow) =>
-    [
-      r.flags.evacuation_failure && t("gc.flag.evacuationFailure"),
-      r.flags.promotion_failed && t("gc.flag.promotionFailed"),
-      r.flags.concurrent_mode_failure && t("gc.flag.concurrentModeFailure"),
-      r.flags.allocation_stall && t("gc.flag.allocationStall"),
-      r.flags.degenerated && t("gc.flag.degenerated"),
-    ]
-      .filter(Boolean)
-      .join(", ");
+  const flagsOf = (r: EventRow) => flagsText(r, t);
+
+  // Column widths follow the first page of the current query (stable while scrolling).
+  const firstPage = pages.get(0);
+  const columns = useMemo(
+    () => (firstPage && firstPage.length > 0 ? columnTemplate(firstPage, axis, names, t) : undefined),
+    [firstPage, axis, names, t],
+  );
 
   return (
     <div className="gc-events" data-testid="gc-events">
@@ -212,7 +266,10 @@ export default function GcEventTable({
         </span>
       </div>
 
-      <div className="gc-event-scroll">
+      <div
+        className={`gc-event-scroll${axis === "wall" ? " is-wall" : ""}`}
+        style={columns ? ({ "--gc-cols": columns } as CSSProperties) : undefined}
+      >
         <div className="gc-event-grid gc-event-head" role="row">
           <button type="button" className="gc-sort" data-testid="gc-sort-time" onClick={() => sortBy("time")}>
             {t("gc.col.time")}
@@ -268,12 +325,14 @@ export default function GcEventTable({
                         {row.name}
                         {flagsOf(row) && <span className="gc-flag"> ⚠ {flagsOf(row)}</span>}
                       </span>
-                      <span>{row.cause ?? "—"}</span>
+                      <span title={row.cause ?? undefined}>{row.cause ?? "—"}</span>
                       <span className="num mono">{formatMs(row.duration_ms)}</span>
                       <span className="mono">{memCell(row.heap)}</span>
-                      <span className="mono">{memCell(row.old)}</span>
-                      <span className="num mono">
-                        {row.cpu ? `${formatMs(row.cpu.user_ms)} / ${formatMs(row.cpu.sys_ms)} / ${formatMs(row.cpu.real_ms)}` : "—"}
+                      <span className="mono" title={row.old ? memCell(row.old) : undefined}>
+                        {memCell(row.old)}
+                      </span>
+                      <span className="num mono" title={cpuCell(row) ?? undefined}>
+                        {cpuCell(row) ?? "—"}
                       </span>
                       <span className="mono gc-source" title={`${names[row.file_index] ?? ""}:${row.line}`}>
                         {names[row.file_index] ?? "?"}:{row.line}
