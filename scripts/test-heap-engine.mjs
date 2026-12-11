@@ -31,6 +31,9 @@ const firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:158.0) Gecko/20100101 Firefo
 const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15";
 assert.equal(wasm64Budget(chrome), WASM64_BUDGET_CHROMIUM);
 assert.equal(wasm64Budget(edge), WASM64_BUDGET_CHROMIUM);
+// Chromium builds report Chrome/<version>; some distros add Chromium/<version>.
+assert.equal(wasm64Budget("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"), WASM64_BUDGET_CHROMIUM);
+assert.equal(wasm64Budget("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/149.0.7827.53 Chrome/149.0.7827.53 Safari/537.36"), WASM64_BUDGET_CHROMIUM);
 assert.equal(wasm64Budget(firefox), WASM64_BUDGET);
 assert.equal(wasm64Budget(safari), WASM64_BUDGET);
 assert.equal(WASM64_BUDGET_CHROMIUM, 15 * GiB);
