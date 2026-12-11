@@ -24,7 +24,7 @@ import {
   openHeapDump,
   type HeapPhase,
 } from "./heapAnalyzer";
-import { chooseHeapEngine, suggestWasm64, supportsMemory64, WASM64_BUDGET, type HeapEngine } from "./heapEngine";
+import { chooseHeapEngine, suggestWasm64, supportsMemory64, wasm64Budget, type HeapEngine } from "./heapEngine";
 import { formatBytes } from "./heapFormat";
 import HeapResults from "./HeapResults";
 import { parseHeapReport, reportCommand, type HeapBackend } from "./heapReport";
@@ -285,6 +285,8 @@ export default function App() {
         // `?heapBudget=<bytes>` lowers the 32-bit budget (tests of the degrade / 64-bit paths).
         const override = Number(new URLSearchParams(window.location.search).get("heapBudget"));
         if (engine === "wasm32" && override > 0 && override < summary.budget) summary = { ...summary, budget: override };
+        // The wasm64 limit depends on the browser (Chromium 15 GiB, others 12 GiB).
+        if (engine === "wasm64") summary = { ...summary, budget: wasm64Budget(navigator.userAgent) };
         setHeapSummary(summary);
         setHeapName(displayName(file));
         setHeapNotOpened(notOpened);
@@ -851,7 +853,7 @@ export default function App() {
               engine: heapEngine,
               peak: heapSummary.estimate.peak_bytes,
               budget: heapSummary.budget,
-              budget64: WASM64_BUDGET,
+              budget64: wasm64Budget(navigator.userAgent),
               can64: canUseWasm64(),
             })
               ? () => void runHeap(heapFile, heapNotOpened, "wasm64")

@@ -22,3 +22,19 @@ assert.equal(suggestWasm64({ ...s, peak: 20 * GiB }), false, "too big for wasm64
 assert.equal(suggestWasm64({ ...s, peak: 5 * GiB, can64: false }), false);
 assert.equal(suggestWasm64({ ...s, peak: 5 * GiB, engine: "wasm64" }), false);
 console.log("heap-engine: all assertions passed");
+
+// feat-102 follow-up: the wasm64 budget follows the browser (S1: Chrome 16,128 MiB, Firefox killed at 15 GiB).
+import { wasm64Budget, WASM64_BUDGET_CHROMIUM } from "../web/src/heapEngine.ts";
+const chrome = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36";
+const edge = `${chrome} Edg/157.0.0.0`;
+const firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:158.0) Gecko/20100101 Firefox/158.0";
+const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15";
+assert.equal(wasm64Budget(chrome), WASM64_BUDGET_CHROMIUM);
+assert.equal(wasm64Budget(edge), WASM64_BUDGET_CHROMIUM);
+assert.equal(wasm64Budget(firefox), WASM64_BUDGET);
+assert.equal(wasm64Budget(safari), WASM64_BUDGET);
+assert.equal(WASM64_BUDGET_CHROMIUM, 15 * GiB);
+// A dump needing 12.0x GiB: too large for wasm32, fits wasm64 on Chromium only.
+assert.equal(suggestWasm64({ ...s, peak: 12.05 * GiB, budget64: wasm64Budget(chrome) }), true);
+assert.equal(suggestWasm64({ ...s, peak: 12.05 * GiB, budget64: wasm64Budget(firefox) }), false);
+console.log("heap-engine budgets: all assertions passed");

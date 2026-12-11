@@ -146,7 +146,10 @@ function Overview(props: Props) {
         : t("heap.facts.compressedGzip", { size: formatBytes(c.compressed_bytes) }),
     ]);
   }
-  facts.push(["heap.facts.engine", t(props.report ? "heap.engine.report" : props.engine === "wasm64" ? "heap.engine.wasm64" : "heap.engine.wasm32")]);
+  facts.push([
+    "heap.facts.engine",
+    t(props.report ? "heap.engine.report" : props.engine === "wasm64" ? "heap.engine.wasm64" : "heap.engine.wasm32", { budget: formatBytes(s.budget) }),
+  ]);
   facts.push([
     "heap.facts.layout",
     t("heap.facts.layoutValue", {

@@ -52,5 +52,18 @@ export function suggestWasm64(opts: { engine: HeapEngine; peak: number; budget: 
   return opts.engine === "wasm32" && opts.can64 && opts.peak > opts.budget && opts.peak <= opts.budget64;
 }
 
-/** wasm64 budget (`WASM64_BUDGET` in estimate.rs). */
+/** wasm64 budget (`WASM64_BUDGET` in estimate.rs): Firefox kills workers near 15 GiB (S1). */
 export const WASM64_BUDGET = 12 * 1024 ** 3;
+
+/**
+ * Chromium (Chrome / Edge / Opera) grows a Memory64 instance to 16,128 MiB
+ * (S1); 15 GiB of estimated peak leaves ~0.75 GiB for the summary, scanner
+ * buffers and the module itself.
+ */
+export const WASM64_BUDGET_CHROMIUM = 15 * 1024 ** 3;
+
+/** The wasm64 analysis budget for this browser (`navigator.userAgent`). */
+export function wasm64Budget(userAgent: string): number {
+  if (/Firefox\//.test(userAgent)) return WASM64_BUDGET;
+  return /(Chrome|Chromium|Edg)\//.test(userAgent) ? WASM64_BUDGET_CHROMIUM : WASM64_BUDGET;
+}

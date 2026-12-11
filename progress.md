@@ -51,6 +51,8 @@ CLI on the 4.0 GB dump: 15.2 s, peak RSS 4.4 GiB
     (#3 jblock-session-worker held through a ThreadLocal: 10-frame stack, no marked frame, path via threadLocals)
   Chrome 157 (/tmp/jblock-browser/check-102-big-stacks.mjs chrome): in-page (wasm64) and its CLI JSON report —
     suspects 1–4: 13 / 12 / 10 / 3 frames, marked frame + held local as in the CLI; no page errors
+  Follow-up: wasm64 budget per browser (Chromium 15 GiB, Firefox 12 GiB). Chrome 157: 8.45 GB / 156 M objects → suspects 60 s;
+    11.5 GB / 217 M objects, estimate 13.54 GiB (> old 12 GiB) → suspects 85 s, peak renderer RSS 12.76 GiB
   Firefox / Edge: NOT verified (the snap Firefox hangs under puppeteer; running a downloaded Firefox build was not permitted; no Edge here)
 ```
 
